@@ -4014,8 +4014,16 @@ class SystemTestsE7(unittest.TestCase):
         ]
         for source in sources:
             with self.subTest(source=source):
-                with autopep8_context(source, options=['--select=E702']) as result:
-                    self.assertEqual(source, result)
+                stdout, stderr = StringIO(), StringIO()
+                with contextlib.redirect_stdout(stdout), \
+                        contextlib.redirect_stderr(stderr):
+                    with autopep8_context(
+                            source, options=['--select=E702', '--verbose']
+                    ) as result:
+                        self.assertEqual(source, result)
+                self.assertEqual('', stdout.getvalue())
+                self.assertIn('avoid fixing E702 with other compound statements',
+                              stderr.getvalue())
 
     def test_e702_preserves_suite_after_line_wrapping(self):
         source = (
