@@ -4,6 +4,7 @@ Unit tests go in "UnitTests". System tests go in "SystemTests".
 
 """
 
+import ast
 import os
 import re
 import sys
@@ -4004,6 +4005,27 @@ class SystemTestsE7(unittest.TestCase):
         line = 'def foo(): print(1); print(2)\n'
         with autopep8_context(line) as result:
             self.assertEqual(line, result)
+
+    def test_e702_preserves_multiline_compound_suites(self):
+        sources = [
+            'def f(\n    x, y\n): print(x); print(y)\n',
+            'async def f(\n    x, y\n): print(x); print(y)\n',
+            'if (\n    condition\n): print(1); print(2)\n',
+        ]
+        for source in sources:
+            with self.subTest(source=source):
+                with autopep8_context(source, options=['--select=E702']) as result:
+                    self.assertEqual(source, result)
+
+    def test_e702_preserves_suite_after_line_wrapping(self):
+        source = (
+            'class K:\n'
+            '    def __init__(self, x, *args, **kwargs): '
+            'self.x = x; self.args = args; self.kwargs = kwargs\n'
+        )
+        with autopep8_context(source) as result:
+            self.assertEqual(ast.dump(ast.parse(source)),
+                             ast.dump(ast.parse(result)))
 
     def test_e702_with_semicolon_at_end(self):
         line = 'print(1);\n'
