@@ -6333,6 +6333,21 @@ class ConfigurationFileTests(unittest.TestCase):
                         self.assertEqual(expected, result)
                         self.assertEqual(autopep8.EXIT_CODE_OK, p.returncode)
 
+    def test_verbose_auto_jobs_config_diagnostics(self):
+        config = '[pycodestyle]\njobs=auto\nmax-line-length=88\n'
+        stdout, stderr = StringIO(), StringIO()
+        with temporary_file_context(config) as config_filename:
+            with contextlib.redirect_stdout(stdout), \
+                    contextlib.redirect_stderr(stderr):
+                options = autopep8.parse_args([
+                    '-', '--verbose', '--ignore-local-config',
+                    '--global-config=' + config_filename,
+                ], apply_config=True)
+        self.assertEqual('', stdout.getvalue())
+        self.assertIn('ignore config: jobs=auto', stderr.getvalue())
+        self.assertEqual(1, options.jobs)
+        self.assertEqual(88, options.max_line_length)
+
     def test_verbose_global_config_keeps_stdout_as_code(self):
         config = '[pycodestyle]\nindent-size=4\nmax-complexity=20\n'
         with temporary_file_context(config) as config_filename:
