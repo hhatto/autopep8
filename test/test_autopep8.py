@@ -4,6 +4,7 @@ Unit tests go in "UnitTests". System tests go in "SystemTests".
 
 """
 
+import ast
 import os
 import re
 import sys
@@ -6208,6 +6209,22 @@ if True:
 """
         with autopep8_context(line, options=['--experimental']) as result:
             self.assertEqual(fixed, result)
+
+    def test_e501_preserves_inline_type_comments(self):
+        sources = (
+            'class F:\n'
+            '    def ' + 'long_' * 13 + '(self):  # type: () -> None\n'
+            '        pass\n',
+            'value = "' + 'x' * 60 + '"  # type: str\n',
+        )
+        for source in sources:
+            for options in ([], ['--aggressive'], ['--experimental']):
+                with self.subTest(source=source, options=options):
+                    before = ast.dump(ast.parse(source, type_comments=True))
+                    with autopep8_context(source, options=options) as result:
+                        self.assertEqual(
+                            before,
+                            ast.dump(ast.parse(result, type_comments=True)))
 
     def test_e501_experimental_with_inline_comments_should_skip_multiline(
             self):
