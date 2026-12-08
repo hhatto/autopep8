@@ -1649,6 +1649,18 @@ def draw(self):
         with autopep8_context(line) as result:
             self.assertEqual(fixed, result)
 
+    def test_e127_preserves_visual_indent_after_fstring(self):
+        for prefix in ('f', 'rf', 'fr'):
+            for tail in ('"tail"', 'f"{value!r}"'):
+                with self.subTest(prefix=prefix, tail=tail):
+                    source = (
+                        'def f(value):\n'
+                        '    text = ' + prefix + '"head {value}" \\\n'
+                        '           ' + tail + '\n'
+                    )
+                    with autopep8_context(source) as result:
+                        self.assertEqual(source, result)
+
     def test_e127_align_visual_indent_okay(self):
         """This is for code coverage."""
         line = """\
