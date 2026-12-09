@@ -4052,7 +4052,7 @@ def _get_normalize_options(args, config, section, option_list):
             if v.strip() == "auto":
                 # skip to special case
                 if args.verbose:
-                    print(f"ignore config: {k}={v}")
+                    print(f"ignore config: {k}={v}", file=sys.stderr)
                 continue
             value = config.getint(section, k)
         elif opt_type is bool:
@@ -4068,7 +4068,8 @@ def read_config(args, parser):
 
     try:
         if args.verbose and os.path.exists(args.global_config):
-            print("read config path: {}".format(args.global_config))
+            print("read config path: {}".format(args.global_config),
+                  file=sys.stderr)
         config.read(args.global_config)
 
         if not args.ignore_local_config:
@@ -4085,7 +4086,7 @@ def read_config(args, parser):
                             print(
                                 "read config path: {}".format(
                                     os.path.join(parent, fn)
-                                )
+                                ), file=sys.stderr
                             )
                     break
                 (parent, tail) = os.path.split(parent)
@@ -4102,7 +4103,7 @@ def read_config(args, parser):
             ):
                 if args.verbose:
                     print("enable config: section={}, key={}, value={}".format(
-                        section, k, value))
+                        section, k, value), file=sys.stderr)
                 defaults[norm_opt] = value
 
         parser.set_defaults(**defaults)
@@ -4160,7 +4161,7 @@ def read_pyproject_toml(args, parser):
             value = v
         if args.verbose:
             print("enable pyproject.toml config: "
-                  "key={}, value={}".format(k, value))
+                  "key={}, value={}".format(k, value), file=sys.stderr)
         defaults[norm_opt] = value
 
     if defaults:

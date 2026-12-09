@@ -999,7 +999,7 @@ try:
                    '--global-config={}'.format(os.devnull),
                    os.path.join(ROOT_DIR, 'test', 'e101_example.py')],
                   stdout=PIPE, stderr=PIPE)
-        output = [x.decode('utf-8') for x in p.communicate()][0]
+        output, diagnostics = [x.decode('utf-8') for x in p.communicate()]
         setup_cfg_file = os.path.join(ROOT_DIR, "setup.cfg")
         tox_ini_file = os.path.join(ROOT_DIR, "tox.ini")
         expected = """\
@@ -1007,7 +1007,8 @@ read config path: /dev/null
 read config path: {}
 read config path: {}
 """.format(setup_cfg_file, tox_ini_file)
-        self.assertEqual(expected, output)
+        self.assertEqual('', output)
+        self.assertIn(expected, diagnostics)
 
     def test_e111_short(self):
         line = 'class Dummy:\n\n  def __init__(self):\n    pass\n'
@@ -6084,6 +6085,35 @@ aggressive=1
 
 class ConfigurationFileTests(unittest.TestCase):
 
+    def test_verbose_auto_jobs_config_diagnostics(self):
+        config = '[pycodestyle]\njobs=auto\nmax-line-length=88\n'
+        stdout, stderr = StringIO(), StringIO()
+        with temporary_file_context(config) as config_filename:
+            with contextlib.redirect_stdout(stdout), \
+                    contextlib.redirect_stderr(stderr):
+                options = autopep8.parse_args([
+                    '-', '--verbose', '--ignore-local-config',
+                    '--global-config=' + config_filename,
+                ], apply_config=True)
+        self.assertEqual('', stdout.getvalue())
+        self.assertIn('ignore config: jobs=auto', stderr.getvalue())
+        self.assertEqual(1, options.jobs)
+        self.assertEqual(88, options.max_line_length)
+
+    def test_verbose_global_config_keeps_stdout_as_code(self):
+        config = '[pycodestyle]\nindent-size=4\nmax-complexity=20\n'
+        with temporary_file_context(config) as config_filename:
+            with temporary_file_context('x=1\n', suffix='.py') as filename:
+                p = Popen(list(AUTOPEP8_CMD_TUPLE) + [
+                    filename, '-vvv', '--ignore-local-config',
+                    '--global-config=' + config_filename,
+                ], stdout=PIPE, stderr=PIPE)
+                stdout, stderr = p.communicate()
+                self.assertEqual(stdout.decode('utf-8'), 'x = 1\n')
+                self.assertIn('read config path:', stderr.decode('utf-8'))
+                self.assertIn('enable config:', stderr.decode('utf-8'))
+                self.assertEqual(p.returncode, autopep8.EXIT_CODE_OK)
+
     def test_pyproject_toml_with_flake8_config(self):
         """override to flake8 config"""
         line = "a =  1\n"
@@ -6114,10 +6144,12 @@ class ConfigurationFileTests(unittest.TestCase):
             with open(target_filename, "w") as fp:
                 fp.write(line)
             p = Popen(list(AUTOPEP8_CMD_TUPLE) +
-                      [target_filename, "-vvv"], stdout=PIPE)
-            output = p.communicate()[0].decode("utf-8")
-            self.assertTrue(line in output)
-            self.assertTrue(verbose_line in output)
+                      [target_filename, "-vvv"], stdout=PIPE, stderr=PIPE)
+            stdout, stderr = p.communicate()
+            output = stdout.decode("utf-8")
+            diagnostics = stderr.decode("utf-8")
+            self.assertEqual(line, output)
+            self.assertIn(verbose_line, diagnostics)
             self.assertEqual(p.returncode, autopep8.EXIT_CODE_OK)
 
     def test_pyproject_toml_with_iterable_value(self):
@@ -6146,10 +6178,13 @@ class ConfigurationFileTests(unittest.TestCase):
             with open(target_filename, "w") as fp:
                 fp.write(line)
             p = Popen(list(AUTOPEP8_CMD_TUPLE) +
-                      [target_filename, "-v"], stdout=PIPE)
-            output = p.communicate()[0].decode("utf-8")
-            self.assertTrue(fixed in output)
-            self.assertTrue("ignore config: jobs=auto" in output)
+                      [target_filename, "-v"], stdout=PIPE, stderr=PIPE)
+            stdout, stderr = p.communicate()
+            output = stdout.decode("utf-8")
+            diagnostics = stderr.decode("utf-8")
+            self.assertEqual(fixed, output)
+            self.assertIn("ignore config: jobs=auto", diagnostics)
+            self.assertIn("read config path:", diagnostics)
             self.assertEqual(p.returncode, autopep8.EXIT_CODE_OK)
 
     def test_setupcfg_with_pycodestyle_config(self):
