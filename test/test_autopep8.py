@@ -866,6 +866,44 @@ while True:
         with autopep8_context(line, options=['--indent-size=3']) as result:
             self.assertEqual(fixed, result)
 
+    def test_continuation_respects_indent_size(self):
+        for indent_size in (1, 2, 3, 8):
+            indent = ' ' * indent_size
+            sources = (
+                'def f():\n' + indent + 'call(\n' +
+                indent * 2 + 'first,\n' + indent * 2 + 'second)\n',
+                'if (\n' + indent * 2 + 'condition):\n' +
+                indent + 'pass\n',
+            )
+            for source in sources:
+                with self.subTest(indent_size=indent_size, source=source):
+                    with autopep8_context(
+                            source,
+                            options=['--indent-size=' + str(indent_size),
+                                     '--select=E12,E13']
+                    ) as result:
+                        self.assertEqual(source, result)
+
+    def test_long_call_respects_indent_size(self):
+        source = (
+            'def f():\n'
+            '  MyBarFunction(this="a very very very long line", '
+            'because="the arguments", are="long strings", '
+            'so="must be broken up")\n'
+        )
+        fixed = (
+            'def f():\n'
+            '  MyBarFunction(\n'
+            '    this="a very very very long line",\n'
+            '    because="the arguments",\n'
+            '    are="long strings",\n'
+            '    so="must be broken up")\n'
+        )
+        with autopep8_context(
+                source, options=['--indent-size=2', '--aggressive']
+        ) as result:
+            self.assertEqual(fixed, result)
+
     def test_e101_should_not_expand_non_indentation_tabs(self):
         line = """\
 while True:
@@ -7234,7 +7272,7 @@ class Klass(object):
 
   def Quote(
       self, parameter_1, parameter_2, parameter_3, parameter_4,
-          parameter_5):
+      parameter_5):
     pass
 """
 

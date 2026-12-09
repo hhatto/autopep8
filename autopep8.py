@@ -230,24 +230,22 @@ def extended_blank_lines(logical_line,
 
 
 def continued_indentation(logical_line, tokens, indent_level, hang_closing,
-                          indent_char, noqa):
+                          indent_char, noqa, indent_size):
     """Override pycodestyle's function to provide indentation information."""
     first_row = tokens[0][2][0]
     nrows = 1 + tokens[-1][2][0] - first_row
     if noqa or nrows == 1:
         return
 
-    # indent_next tells us whether the next block is indented. Assuming
-    # that it is indented by 4 spaces, then we should not allow 4-space
-    # indents on the final continuation line. In turn, some other
-    # indents are allowed to have an extra 4 spaces.
+    # indent_next tells us whether the next block is indented. Avoid using
+    # the same indentation on the final continuation line. In turn, some
+    # other indents are allowed to have an extra indentation level.
     indent_next = logical_line.endswith(':')
 
     row = depth = 0
     valid_hangs = (
-        (DEFAULT_INDENT_SIZE,)
-        if indent_char != '\t' else (DEFAULT_INDENT_SIZE,
-                                     2 * DEFAULT_INDENT_SIZE)
+        (indent_size,)
+        if indent_char != '\t' else (indent_size, 2 * indent_size)
     )
 
     # Remember how many brackets were opened on each line.
@@ -315,7 +313,7 @@ def continued_indentation(logical_line, tokens, indent_level, hang_closing,
                     yield (start, 'E128 {}'.format(indent[depth]))
             elif (hanging_indent or
                   (indent_next and
-                   rel_indent[row] == 2 * DEFAULT_INDENT_SIZE)):
+                   rel_indent[row] == 2 * indent_size)):
                 # Hanging indent is verified.
                 if close_bracket and not hang_closing:
                     yield (start, 'E123 {}'.format(indent_level +
@@ -329,7 +327,7 @@ def continued_indentation(logical_line, tokens, indent_level, hang_closing,
                 pass
             else:
                 one_indented = (indent_level + rel_indent[open_row] +
-                                DEFAULT_INDENT_SIZE)
+                                indent_size)
                 # Indent is broken.
                 if hang <= 0:
                     error = ('E122', one_indented)
@@ -337,7 +335,7 @@ def continued_indentation(logical_line, tokens, indent_level, hang_closing,
                     error = ('E127', indent[depth])
                 elif not close_bracket and hangs[depth]:
                     error = ('E131', one_indented)
-                elif hang > DEFAULT_INDENT_SIZE:
+                elif hang > indent_size:
                     error = ('E126', one_indented)
                 else:
                     hangs[depth] = hang
@@ -410,10 +408,10 @@ def continued_indentation(logical_line, tokens, indent_level, hang_closing,
     if (
         indent_next and
         not last_line_begins_with_multiline and
-        pycodestyle.expand_indent(line) == indent_level + DEFAULT_INDENT_SIZE
+        pycodestyle.expand_indent(line) == indent_level + indent_size
     ):
-        pos = (start[0], indent[0] + 4)
-        desired_indent = indent_level + 2 * DEFAULT_INDENT_SIZE
+        pos = (start[0], indent[0] + indent_size)
+        desired_indent = indent_level + 2 * indent_size
         if visual_indent:
             yield (pos, 'E129 {}'.format(desired_indent))
         else:
@@ -619,6 +617,7 @@ class FixPEP8(object):
             'select': self.options.select,
             'max_line_length': self.options.max_line_length,
             'hang_closing': self.options.hang_closing,
+            'indent_size': self.options.indent_size,
         }
         results = _execute_pep8(pep8_options, self.source)
 
