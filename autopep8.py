@@ -1980,7 +1980,7 @@ def _shorten_line(tokens, source, indentation, indent_word,
             not is_probably_part_of_multiline(previous_line) and
             not is_probably_part_of_multiline(source) and
             not source[start_offset + 1:].strip().lower().startswith(
-                ('noqa', 'pragma:', 'pylint:'))
+                ('noqa', 'pragma:', 'pylint:', 'type:'))
         ):
             # Move inline comments to previous line.
             first = source[:start_offset]
