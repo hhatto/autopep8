@@ -355,6 +355,8 @@ def continued_indentation(logical_line, tokens, indent_level, hang_closing,
             indent_chances[start[1]] = True
         # Deal with implicit string concatenation.
         elif (token_type in (tokenize.STRING, tokenize.COMMENT) or
+              (IS_SUPPORT_TOKEN_FSTRING and
+               token_type == tokenize.FSTRING_START) or
               text in ('u', 'ur', 'b', 'br')):
             indent_chances[start[1]] = str
         # Special case for the "if" statement because len("if (") is equal to
