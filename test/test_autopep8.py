@@ -366,6 +366,20 @@ def foo():
         self.assertFalse(autopep8.code_match('E26', select=['W'],
                                              ignore=['E1']))
 
+    def test_is_more_specifically_ignored(self):
+        self.assertTrue(autopep8.is_more_specifically_ignored(
+            'E266', select=['E2'], ignore=['E266']))
+        self.assertTrue(autopep8.is_more_specifically_ignored(
+            'E266', select=[], ignore=['E2']))
+        self.assertFalse(autopep8.is_more_specifically_ignored(
+            'E266', select=['E266'], ignore=['E2']))
+        self.assertFalse(autopep8.is_more_specifically_ignored(
+            'E266', select=['E266'], ignore=['E266']))
+        self.assertFalse(autopep8.is_more_specifically_ignored(
+            'E266', select=['E2'], ignore=['E1']))
+        self.assertFalse(autopep8.is_more_specifically_ignored(
+            'E266', select=[], ignore=[]))
+
     def test_split_at_offsets(self):
         self.assertEqual([''], autopep8.split_at_offsets('', [0]))
         self.assertEqual(['1234'], autopep8.split_at_offsets('1234', [0]))
@@ -2243,6 +2257,41 @@ bar[zap[0][0]:zig[0][0], :]
         line = "##A comment\n#B comment\n123\n"
         fixed = "## A comment\n# B comment\n123\n"
         with autopep8_context(line, options=['--ignore=E266']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_ignore_e266_with_broader_select(self):
+        line = "## A comment\nx=1\n"
+        fixed = "## A comment\nx = 1\n"
+        with autopep8_context(
+                line, options=['--select=E2,E3', '--ignore=E266']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_ignore_e266_with_select_e(self):
+        line = "## A comment\nx=1\n"
+        fixed = "## A comment\nx = 1\n"
+        with autopep8_context(
+                line, options=['--select=E', '--ignore=E266']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_select_e266_overrides_broader_ignore(self):
+        line = "## A comment\nx=1\n"
+        fixed = "# A comment\nx=1\n"
+        with autopep8_context(
+                line, options=['--select=E266', '--ignore=E2']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_select_and_ignore_same_code_keeps_select(self):
+        line = "## A comment\n"
+        fixed = "# A comment\n"
+        with autopep8_context(
+                line, options=['--select=E266', '--ignore=E266']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_select_w503_with_unrelated_ignore(self):
+        line = "x = (a\n     or b)\n"
+        fixed = "x = (a or\n     b)\n"
+        with autopep8_context(
+                line, options=['--select=W503', '--ignore=E1']) as result:
             self.assertEqual(fixed, result)
 
     def test_e271(self):
