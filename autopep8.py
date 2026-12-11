@@ -631,6 +631,12 @@ class FixPEP8(object):
             print('--->  {n} issue(s) to fix {progress}'.format(
                 n=len(results), progress=progress), file=sys.stderr)
 
+        results = [r for r in results
+                   if not is_more_specifically_ignored(
+                       r['id'],
+                       self.options.select,
+                       self.options.ignore)]
+
         if self.options.line_range:
             start, end = self.options.line_range
             results = [r for r in results
@@ -3540,6 +3546,14 @@ def code_match(code, select, ignore):
         return False
 
     return True
+
+
+def is_more_specifically_ignored(code, select, ignore):
+    ignore_length = max(
+        (len(c) for c in ignore if code.startswith(c)), default=0)
+    select_length = max(
+        (len(c) for c in select if code.startswith(c)), default=0)
+    return ignore_length > select_length
 
 
 def fix_code(source, options=None, encoding=None, apply_config=False):
