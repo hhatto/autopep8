@@ -4496,6 +4496,22 @@ if role not in ("domaincontroller_master",
         with autopep8_context(line, options=['--select=E731']) as result:
             self.assertEqual(fixed, result)
 
+    def test_e731_returning_lambda(self):
+        line = 'a = lambda x: lambda y: x + y\n'
+        fixed = 'def a(x): return lambda y: x + y\n'
+        with autopep8_context(line, options=['--select=E731']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_e731_with_lambda_default_argument(self):
+        line = 'a = lambda x=lambda: 1: x()\nb = lambda x=lambda y=1: y: x()\n'
+        with autopep8_context(line, options=['--select=E731']) as result:
+            self.assertEqual(line, result)
+
+    def test_e731_with_assignment_expression_default_argument(self):
+        line = 'a = lambda x=(y := 1): x\n'
+        with autopep8_context(line, options=['--select=E731']) as result:
+            self.assertEqual(line, result)
+
 
 class SystemTestsE9(unittest.TestCase):
 
