@@ -750,6 +750,9 @@ class FixPEP8(object):
         target = self.source[line_index]
         offset = result['column'] - 1
 
+        if joins_fstring_braces(self.source, line_index, offset):
+            return []
+
         fixed = fix_whitespace(target,
                                offset=offset,
                                replacement='')
@@ -3003,6 +3006,45 @@ def fix_whitespace(line, offset, replacement):
         return line
 
     return left + replacement + right
+
+
+def joins_fstring_braces(source, line_index, offset):
+    """Return True if removing the whitespace at offset joins two braces of
+    an f-string or t-string replacement field.
+
+    In an f-string, "{ {" and "} }" are the braces of a replacement field that
+    holds a dict or a set, but "{{" and "}}" are escaped braces.
+    """
+    line = source[line_index]
+    left = line[:offset].rstrip('\n\r \t\\')
+    right = line[offset:].lstrip('\n\r \t\\')
+    if left[-1:] + right[:1] not in ('{{', '}}'):
+        return False
+
+    # Python 3.11 and older have no tokens for the parts of f-strings.
+    start_types = {getattr(tokenize, name, None)
+                   for name in ('FSTRING_START', 'TSTRING_START')}
+    end_types = {getattr(tokenize, name, None)
+                 for name in ('FSTRING_END', 'TSTRING_END')}
+
+    # A fix can split a line or add blank lines in front of it within one
+    # element of source, so find the brace's row and column in the text.
+    text = ''.join(source)
+    position = len(''.join(source[:line_index])) + len(left) - 1
+    brace = (text.count('\n', 0, position) + 1,
+             position - text.rfind('\n', 0, position) - 1)
+    depth = 0
+    try:
+        for token_type, _, start, _, _ in generate_tokens(text):
+            if start >= brace:
+                break
+            if token_type in start_types:
+                depth += 1
+            elif token_type in end_types:
+                depth -= 1
+    except (SyntaxError, tokenize.TokenError):
+        return False
+    return depth > 0
 
 
 def _execute_pep8(pep8_options, source):

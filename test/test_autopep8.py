@@ -110,6 +110,10 @@ class UnitTests(unittest.TestCase):
             'a b',
             autopep8.fix_whitespace('a\t  \t  b', offset=1, replacement=' '))
 
+    def test_joins_fstring_braces_with_untokenizable_source(self):
+        source = ['y = "\n', 'x = f"{ {1: 2}}"\n']
+        self.assertFalse(autopep8.joins_fstring_braces(source, 1, 7))
+
     def test_multiline_string_lines(self):
         self.assertEqual(
             {2},
@@ -1795,6 +1799,43 @@ class SystemTestsE2(unittest.TestCase):
         fixed = '(1)\n[2]\n{3}\n'
         with autopep8_context(line) as result:
             self.assertEqual(fixed, result)
+
+    def test_e202_braces_of_nested_dict(self):
+        line = 'x = { 1: {2: 3} }\n'
+        fixed = 'x = {1: {2: 3}}\n'
+        with autopep8_context(line) as result:
+            self.assertEqual(fixed, result)
+
+    @unittest.skipIf(sys.version_info < (3, 12), 'not support in Python3.11 and lower version')
+    def test_e201_e202_in_fstring(self):
+        line = 'x = f"{ y }"\n'
+        fixed = 'x = f"{y}"\n'
+        with autopep8_context(line) as result:
+            self.assertEqual(fixed, result)
+
+    @unittest.skipIf(sys.version_info < (3, 12), 'not support in Python3.11 and lower version')
+    def test_e201_e202_keep_space_between_fstring_braces(self):
+        line = """\
+a = f"{ {1: 2}}"
+b = f"{ {1, 2} }"
+c = f'''{
+    {1: 2} }'''
+"""
+        with autopep8_context(line) as result:
+            self.assertEqual(line, result)
+
+    @unittest.skipIf(sys.version_info < (3, 12), 'not support in Python3.11 and lower version')
+    def test_e201_keep_space_between_fstring_braces_after_split_line(self):
+        line = 'x = 1; y = 2\nz = f"{ {1: 2}}"\n'
+        fixed = 'x = 1\ny = 2\nz = f"{ {1: 2}}"\n'
+        with autopep8_context(line) as result:
+            self.assertEqual(fixed, result)
+
+    @unittest.skipIf(sys.version_info < (3, 14), 'not support in Python3.13 and lower version')
+    def test_e201_e202_keep_space_between_tstring_braces(self):
+        line = 'a = t"{ {1: 2}!r}"\nb = t"{ {1, 2} }"\n'
+        with autopep8_context(line) as result:
+            self.assertEqual(line, result)
 
     def test_e202_multiline(self):
         line = """\
