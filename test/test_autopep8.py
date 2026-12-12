@@ -110,6 +110,10 @@ class UnitTests(unittest.TestCase):
             'a b',
             autopep8.fix_whitespace('a\t  \t  b', offset=1, replacement=' '))
 
+    def test_joins_fstring_braces_with_untokenizable_source(self):
+        source = ['y = "\n', 'x = f"{ {1: 2}}"\n']
+        self.assertFalse(autopep8.joins_fstring_braces(source, 1, 7))
+
     def test_multiline_string_lines(self):
         self.assertEqual(
             {2},

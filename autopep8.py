@@ -3021,14 +3021,11 @@ def joins_fstring_braces(source, line_index, offset):
     if left[-1:] + right[:1] not in ('{{', '}}'):
         return False
 
-    start_types = set()
-    end_types = set()
-    for prefix in ('FSTRING', 'TSTRING'):
-        if hasattr(tokenize, prefix + '_START'):
-            start_types.add(getattr(tokenize, prefix + '_START'))
-            end_types.add(getattr(tokenize, prefix + '_END'))
-    if not start_types:
-        return False
+    # Python 3.11 and older have no tokens for the parts of f-strings.
+    start_types = {getattr(tokenize, name, None)
+                   for name in ('FSTRING_START', 'TSTRING_START')}
+    end_types = {getattr(tokenize, name, None)
+                 for name in ('FSTRING_END', 'TSTRING_END')}
 
     # A fix can split a line or add blank lines in front of it within one
     # element of source, so find the brace's row and column in the text.
@@ -3040,14 +3037,14 @@ def joins_fstring_braces(source, line_index, offset):
     try:
         for token_type, _, start, _, _ in generate_tokens(text):
             if start >= brace:
-                return depth > 0
+                break
             if token_type in start_types:
                 depth += 1
             elif token_type in end_types:
                 depth -= 1
     except (SyntaxError, tokenize.TokenError):
-        pass
-    return False
+        return False
+    return depth > 0
 
 
 def _execute_pep8(pep8_options, source):
