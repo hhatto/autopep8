@@ -3340,6 +3340,8 @@ def filter_results(source, results, aggressive):
 
     commented_out_code_line_numbers = commented_out_code_lines(source)
 
+    fstring_debug_fields = fstring_debug_field_ranges(source)
+
     # Filter out the disabled ranges
     disabled_ranges = get_disabled_ranges(source)
     if disabled_ranges:
@@ -3387,6 +3389,14 @@ def filter_results(source, results, aggressive):
             if issue_id.startswith(('e261', 'e262', 'e501')):
                 continue
 
+        # The text of a self-documenting f-string expression such as
+        # f'{x = }' is part of the output, so its whitespace is significant.
+        if fstring_debug_fields and issue_id.startswith('e2'):
+            position = (r['line'], r['column'] - 1)
+            if any(start <= position < end
+                   for start, end in fstring_debug_fields):
+                continue
+
         # Do not touch indentation if there is a token error caused by
         # incomplete multi-line statement. Otherwise, we risk screwing up the
         # indentation.
@@ -3395,6 +3405,90 @@ def filter_results(source, results, aggressive):
                 continue
 
         yield r
+
+
+def fstring_debug_field_ranges(source):
+    """Return the (start, end) positions of the replacement fields of f-strings
+    and t-strings that use the self-documenting "=" specifier, such as the
+    field in f'{x = }'.
+
+    Both positions are (row, column) pairs with rows indexed at 1 and columns
+    indexed at 0. The range runs from the opening brace up to, but not
+    including, the closing brace.
+
+    The expression text of such a field, including its whitespace, is part of
+    the string that the f-string produces.
+
+    Python 3.11 and older tokenize an f-string as a single string, so there
+    are no ranges for them.
+
+    """
+    if not IS_SUPPORT_TOKEN_FSTRING:
+        return []
+
+    # Python 3.14 tokenizes template strings (t-strings) the same way.
+    start_types = {getattr(tokenize, name, None)
+                   for name in ('FSTRING_START', 'TSTRING_START')}
+    end_types = {getattr(tokenize, name, None)
+                 for name in ('FSTRING_END', 'TSTRING_END')}
+
+    ranges = []
+    # One entry per f-string being tokenized. Its replacement fields are
+    # tracked on a stack of [start, bracket depth, has "=" specifier,
+    # in format specification].
+    fstrings = []
+    try:
+        for t in generate_tokens(source):
+            token_type, text, start = t[0], t[1], t[2]
+            if token_type in start_types:
+                fstrings.append([])
+                continue
+            if not fstrings:
+                continue
+            if token_type in end_types:
+                fstrings.pop()
+                continue
+            if token_type != tokenize.OP:
+                continue
+
+            fields = fstrings[-1]
+            if not fields:
+                # Literal part of the f-string; "{" opens a replacement field
+                # (an escaped "{{" is part of the FSTRING_MIDDLE token).
+                if text == '{':
+                    fields.append([start, 0, False, False])
+                continue
+
+            field = fields[-1]
+            if field[3]:
+                # Format specification: only nested fields and the closing
+                # brace are tokenized as operators.
+                if text == '{':
+                    fields.append([start, 0, False, False])
+                elif text == '}':
+                    fields.pop()
+                    if field[2]:
+                        ranges.append((field[0], start))
+            elif text in ('(', '[', '{'):
+                field[1] += 1
+            elif text in (')', ']'):
+                field[1] -= 1
+            elif text == '}':
+                if field[1] > 0:
+                    field[1] -= 1
+                else:
+                    fields.pop()
+                    if field[2]:
+                        ranges.append((field[0], start))
+            elif field[1] == 0:
+                if text == '=':
+                    field[2] = True
+                elif text == ':':
+                    field[3] = True
+    except (SyntaxError, tokenize.TokenError):
+        pass
+
+    return ranges
 
 
 def multiline_string_lines(source, include_docstrings=False):
