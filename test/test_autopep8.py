@@ -110,6 +110,21 @@ class UnitTests(unittest.TestCase):
             'a b',
             autopep8.fix_whitespace('a\t  \t  b', offset=1, replacement=' '))
 
+    @unittest.skipIf(sys.version_info < (3, 12), 'f-string tokens')
+    def test_fstring_debug_field_ranges(self):
+        self.assertEqual(
+            [((1, 6), (1, 11)), ((2, 9), (2, 14)), ((3, 15), (3, 26))],
+            autopep8.fstring_debug_field_ranges(
+                "y = f'{x = }'\n"
+                "z = f'{x:{y = }}'\n"
+                "w = f'{ a }' f'{ {1: 2} = }'\n"))
+
+    def test_fstring_debug_field_ranges_without_debug_field(self):
+        self.assertEqual(
+            [],
+            autopep8.fstring_debug_field_ranges(
+                "f'{ a }' f'{b:>{c}}' f'{f(d=1)}' f'{e == 1}'\n"))
+
     def test_multiline_string_lines(self):
         self.assertEqual(
             {2},
@@ -2106,6 +2121,30 @@ bar[zap[0][0]:zig[0][0], :]
     def test_e251_with_argument_on_next_line(self):
         line = 'foo(bar\n=None)\n'
         fixed = 'foo(bar=None)\n'
+        with autopep8_context(line) as result:
+            self.assertEqual(fixed, result)
+
+    def test_e251_keeps_fstring_debug_specifier(self):
+        line = "print(f'{x = }', f'{x= }', f'{x =}', f'{x = !r}')\n"
+        with autopep8_context(line) as result:
+            self.assertEqual(line, result)
+
+    def test_e2_keeps_whitespace_of_fstring_debug_expression(self):
+        line = "print(f'{ a+b = :>{w}}', f'{d[1] = }')\n"
+        with autopep8_context(line) as result:
+            self.assertEqual(line, result)
+
+    @unittest.skipIf(sys.version_info < (3, 12), 'f-string tokens')
+    def test_e2_fixes_around_fstring_debug_specifier(self):
+        line = "def a(arg = 1):\n    print(f'{ arg = }', f'{ arg }', f(arg ))\n"
+        fixed = "def a(arg=1):\n    print(f'{ arg = }', f'{arg}', f(arg))\n"
+        with autopep8_context(line) as result:
+            self.assertEqual(fixed, result)
+
+    @unittest.skipIf(sys.version_info < (3, 14), 't-strings')
+    def test_e2_keeps_whitespace_of_tstring_debug_expression(self):
+        line = "x = t'{ y = }' + t'{ z }'\n"
+        fixed = "x = t'{ y = }' + t'{z}'\n"
         with autopep8_context(line) as result:
             self.assertEqual(fixed, result)
 
