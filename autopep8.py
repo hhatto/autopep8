@@ -819,6 +819,18 @@ class FixPEP8(object):
         c = min(result['column'] - 1,
                 len(target) - 1)
 
+        # Joining a line that ends in a comment with the next one would move
+        # the rest of the argument into the comment.
+        #
+        #     foo(bar  # comment
+        #         =None)
+        if (
+            not target[c:].strip() and
+            '#' in target and
+            result['line'] in comment_line_numbers(''.join(self.source))
+        ):
+            return []
+
         if target[c].strip():
             fixed = target
         else:
@@ -3474,6 +3486,19 @@ def multiline_string_lines(source, include_docstrings=False):
                     line_numbers |= set(range(1 + start_row, 1 + end_row))
 
             previous_token_type = token_type
+    except (SyntaxError, tokenize.TokenError):
+        pass
+
+    return line_numbers
+
+
+def comment_line_numbers(source):
+    """Return line numbers of lines that contain a comment."""
+    line_numbers = set()
+    try:
+        for t in generate_tokens(source):
+            if t[0] == tokenize.COMMENT:
+                line_numbers.add(t[2][0])
     except (SyntaxError, tokenize.TokenError):
         pass
 

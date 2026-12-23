@@ -2152,6 +2152,22 @@ bar[zap[0][0]:zig[0][0], :]
         with autopep8_context(line) as result:
             self.assertEqual(fixed, result)
 
+    def test_e251_with_comment_before_equal_sign(self):
+        line = 'foo(\n    bar  # comment\n    =None,\n)\n'
+        with autopep8_context(line) as result:
+            self.assertEqual(line, result)
+
+    def test_e251_with_comment_line_before_equal_sign(self):
+        line = 'def foo(\n    bar\n    # comment\n    =None,\n):\n    pass\n'
+        with autopep8_context(line) as result:
+            self.assertEqual(line, result)
+
+    def test_e251_with_hash_in_string_before_equal_sign(self):
+        line = 'foo("#", bar\n    =None)\n'
+        fixed = 'foo("#", bar=None)\n'
+        with autopep8_context(line) as result:
+            self.assertEqual(fixed, result)
+
     def test_e252(self):
         line = 'def a(arg1: int=1, arg2: int =1, arg3: int= 1):\n    print(arg)\n'
         fixed = 'def a(arg1: int = 1, arg2: int = 1, arg3: int = 1):\n    print(arg)\n'
