@@ -4471,6 +4471,14 @@ class LineEndingWrapper(object):
         self.__output.flush()
 
 
+def _matches_exclude_path(filename, pattern):
+    if fnmatch.fnmatch(filename, pattern):
+        return True
+    # Only path-qualified patterns are relative to the working directory.
+    return bool(os.path.dirname(pattern)) and fnmatch.fnmatch(
+        os.path.abspath(filename), os.path.abspath(pattern))
+
+
 def match_file(filename, exclude):
     """Return True if file is okay for modifying/recursing."""
     base_name = os.path.basename(filename)
@@ -4481,7 +4489,7 @@ def match_file(filename, exclude):
     for pattern in exclude:
         if fnmatch.fnmatch(base_name, pattern):
             return False
-        if fnmatch.fnmatch(filename, pattern):
+        if _matches_exclude_path(filename, pattern):
             return False
 
     if not os.path.isdir(filename) and not is_python_file(filename):
@@ -4502,14 +4510,9 @@ def find_files(filenames, recursive, exclude):
                 directories[:] = [d for d in directories
                                   if match_file(os.path.join(root, d),
                                                 exclude)]
-        else:
-            is_exclude_match = False
-            for pattern in exclude:
-                if fnmatch.fnmatch(name, pattern):
-                    is_exclude_match = True
-                    break
-            if not is_exclude_match:
-                yield name
+        elif not any(_matches_exclude_path(name, pattern)
+                     for pattern in exclude):
+            yield name
 
 
 def _fix_file(parameters):

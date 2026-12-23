@@ -6000,6 +6000,31 @@ for i in range(3):
         finally:
             shutil.rmtree(temp_directory)
 
+    def test_global_exclude_with_absolute_and_relative_file_args(self):
+        with temporary_project_directory() as dirname:
+            os.mkdir(os.path.join(dirname, 'nested'))
+            excluded = os.path.join('nested', 'excluded.py')
+            included = os.path.join('nested', 'included.py')
+            with open(os.path.join(dirname, excluded), 'w') as output:
+                output.write('excluded=1\n')
+            with open(os.path.join(dirname, included), 'w') as output:
+                output.write('included=1\n')
+
+            absolute = os.path.abspath(os.path.join(dirname, excluded))
+            for pattern in [excluded, absolute]:
+                with open(os.path.join(dirname, 'global.ini'), 'w') as output:
+                    output.write('[pycodestyle]\nexclude = {}\n'.format(pattern))
+                for filename in [excluded, absolute]:
+                    with self.subTest(pattern=pattern, filename=filename):
+                        p = Popen(list(AUTOPEP8_CMD_TUPLE) +
+                                  ['--global-config', 'global.ini', '--diff',
+                                   filename, included],
+                                  cwd=dirname, stdout=PIPE)
+                        result = p.communicate()[0].decode('utf-8')
+                        self.assertEqual(autopep8.EXIT_CODE_OK, p.returncode)
+                        self.assertNotIn('excluded', result)
+                        self.assertIn('+included = 1', result)
+
     def test_exclude_filename_with_spaces(self):
         with temporary_project_directory() as dirname:
             filename = os.path.join(dirname, 'a b.py')
