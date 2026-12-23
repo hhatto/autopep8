@@ -4111,8 +4111,8 @@ def read_config(args, parser):
         config.read(args.global_config)
 
         if not args.ignore_local_config:
-            parent = tail = args.files and os.path.abspath(
-                os.path.commonpath(args.files))
+            parent = tail = args.files and os.path.commonpath(
+                [os.path.abspath(fn) for fn in args.files])
             while tail:
                 if config.read([os.path.join(parent, fn)
                                 for fn in PROJECT_CONFIG]):
@@ -4166,8 +4166,8 @@ def read_pyproject_toml(args, parser):
             config = tomllib.load(fp)
 
     if not args.ignore_local_config:
-        parent = tail = args.files and os.path.abspath(
-            os.path.commonpath(args.files))
+        parent = tail = args.files and os.path.commonpath(
+            [os.path.abspath(fn) for fn in args.files])
         while tail:
             pyproject_toml = os.path.join(parent, "pyproject.toml")
             if os.path.exists(pyproject_toml):
