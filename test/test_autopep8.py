@@ -50,6 +50,16 @@ class UnitTests(unittest.TestCase):
         source = '"\\xhh" \\'
         self.assertFalse(autopep8.check_syntax(source))
 
+    def test_check_syntax_ignores_is_literal_warning(self):
+        # Issue #783: compiling `x is 0` printed SyntaxWarning.
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always', SyntaxWarning)
+            self.assertTrue(autopep8.check_syntax('x is 0'))
+        self.assertEqual(
+            [w for w in caught if issubclass(w.category, SyntaxWarning)],
+            [],
+        )
+
     def test_find_newline_only_cr(self):
         source = ['print(1)\r', 'print(2)\r', 'print3\r']
         self.assertEqual(autopep8.CR, autopep8.find_newline(source))
@@ -381,6 +391,12 @@ def foo():
     def test_is_python_file(self):
         self.assertTrue(autopep8.is_python_file(
             os.path.join(ROOT_DIR, 'autopep8.py')))
+
+        with temporary_file_context('', suffix='.pyi') as filename:
+            self.assertTrue(autopep8.is_python_file(filename))
+
+        with temporary_file_context('', suffix='.txt') as filename:
+            self.assertFalse(autopep8.is_python_file(filename))
 
         with temporary_file_context('#!/usr/bin/env python') as filename:
             self.assertTrue(autopep8.is_python_file(filename))
@@ -806,6 +822,33 @@ lambda xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
     def test_get_fixed_long_line_empty(self):
         line = ''
         self.assertEqual(line, autopep8.get_fixed_long_line(line, line, line))
+
+    def test_read_stdin_source_uses_the_given_encoding(self):
+        with replace_stdin('こんにちは'.encode('utf-8')):
+            self.assertEqual('こんにちは',
+                             autopep8.read_stdin_source('utf-8'))
+
+    def test_read_stdin_source_falls_back_when_console_cannot_decode(self):
+        with replace_stdin('こんにちは'.encode('utf-8')):
+            self.assertEqual('こんにちは',
+                             autopep8.read_stdin_source('ascii'))
+
+    def test_read_stdin_source_falls_back_on_an_unknown_encoding(self):
+        with replace_stdin('こんにちは'.encode('utf-8')):
+            self.assertEqual('こんにちは',
+                             autopep8.read_stdin_source('not-a-codec'))
+
+    def test_read_stdin_source_falls_back_to_latin1(self):
+        with replace_stdin(b'\xff'):
+            self.assertEqual('\xff', autopep8.read_stdin_source('ascii'))
+
+    def test_main_reads_standard_in_through_read_stdin_source(self):
+        source = 'print( "こんにちは" )\n'.encode('utf-8')
+        with replace_stdin(source, encoding='utf-8'):
+            with replace_stdout() as output:
+                autopep8.main(['autopep8', '-'])
+        self.assertEqual('print("こんにちは")',
+                         output.getvalue().decode('utf-8').strip())
 
 
 class SystemTestsE1(unittest.TestCase):
@@ -2492,6 +2535,51 @@ class SystemTestsE4(unittest.TestCase):
         with autopep8_context(line) as result:
             self.assertEqual(fixed, result)
 
+    def test_e402_preserves_disabled_import_boundaries(self):
+        for directive in ('autopep8', 'fmt'):
+            for prefix in ('', 'import os\n'):
+                with self.subTest(directive=directive, prefix=prefix):
+                    line = (prefix + '# {}: off\n'.format(directive) +
+                            'import sys\n'
+                            'sys.dont_write_bytecode = True\n' +
+                            '# {}: on\n'.format(directive) +
+                            'import locale\n'
+                            'from pathlib import (\n'
+                            '    Path\n'
+                            ')\n')
+                    with autopep8_context(line, options=['--select=E402']) as result:
+                        self.assertEqual(line, result)
+
+    def test_e402_preserves_disabled_block_after_earlier_fix(self):
+        line = ('value = 1\nimport os\n'
+                '# autopep8: off\n'
+                'import sys\n'
+                'sys.dont_write_bytecode = True\n'
+                '# autopep8: on\n'
+                'import locale\n')
+        fixed = ('import os\nvalue = 1\n'
+                 '# autopep8: off\n'
+                 'import sys\n'
+                 'sys.dont_write_bytecode = True\n'
+                 '# autopep8: on\n'
+                 'import locale\n')
+        with autopep8_context(line) as result:
+            self.assertEqual(fixed, result)
+        with autopep8_context(fixed) as result:
+            self.assertEqual(fixed, result)
+
+    def test_e402_with_unrelated_disabled_block(self):
+        line = ('a = 1\nimport os\n'
+                '# autopep8: off\n'
+                'b=2\n'
+                '# autopep8: on\n')
+        fixed = ('import os\na = 1\n'
+                 '# autopep8: off\n'
+                 'b=2\n'
+                 '# autopep8: on\n')
+        with autopep8_context(line, options=['--select=E402']) as result:
+            self.assertEqual(fixed, result)
+
     def test_e402_with_future_import(self):
         line = 'from __future__ import print_function\na = 1\nimport os\n'
         fixed = 'from __future__ import print_function\nimport os\na = 1\n'
@@ -2626,6 +2714,34 @@ def f():
 """
         with autopep8_context(line) as result:
             self.assertEqual(fixed, result)
+
+    def test_e402_with_import_in_try_block(self):
+        line = """\
+try:  # try
+    import pyximport
+    pyximport.install(reload_support=True)
+except ImportError:
+    pass
+import random
+random.seed(12)
+from json import dumps
+print(dumps(random.random()))
+"""
+        fixed = """\
+try:  # try
+    import pyximport
+    pyximport.install(reload_support=True)
+except ImportError:
+    pass
+from json import dumps
+import random
+random.seed(12)
+print(dumps(random.random()))
+"""
+        with autopep8_context(line) as result:
+            self.assertEqual(fixed, result)
+            # the moved imports used to land inside the try block
+            compile(result, '<string>', 'exec')
 
 
 class SystemTestsE5(unittest.TestCase):
@@ -5361,8 +5477,6 @@ Only actual code should be reindented.
         expected_output = """\
 # fmt: off
 
-import sys
-import math
 import math, sys;
 
 def example1():
@@ -5386,6 +5500,10 @@ Only actual code should be reindented.
 '''
         return (sys.path, some_string)
 # fmt: on
+
+
+import math
+import sys
 
 
 def example1():
@@ -5457,6 +5575,21 @@ if True:
         result = get_module_imports_on_top_of_file(line.splitlines(),
                                                    target_line_index)
         self.assertEqual(result, 10)
+
+    def test_get_module_imports_with_try_block(self):
+        line = """\
+try:
+    import pyximport
+except ImportError:
+    pass
+import random
+random.seed(12)
+"""
+        target_line_index = 4
+        result = get_module_imports_on_top_of_file(line.splitlines(),
+                                                   target_line_index)
+        # lines 1-3 are the body of the try block
+        self.assertNotIn(result, (1, 2, 3))
 
 
 class CommandLineTests(unittest.TestCase):
@@ -5795,6 +5928,31 @@ for i in range(3):
         finally:
             shutil.rmtree(temp_directory)
 
+    def test_recursive_formats_stub_files(self):
+        temp_directory = mkdtemp()
+        original = 'value: int=...\n'
+        try:
+            os.mkdir(os.path.join(temp_directory, 'nested'))
+            names = ['module.py', 'module.pyi',
+                     os.path.join('nested', 'module.pyi'), 'notes.txt']
+            for name in names:
+                with open(os.path.join(temp_directory, name), 'w') as output:
+                    output.write(original)
+
+            p = Popen(list(AUTOPEP8_CMD_TUPLE) +
+                      [temp_directory, '--recursive', '--in-place'],
+                      stdout=PIPE, stderr=PIPE)
+            _, stderr = p.communicate()
+            self.assertEqual(0, p.returncode, stderr.decode('utf-8'))
+
+            for name in names:
+                expected = (original if name.endswith('.txt') else
+                            'value: int = ...\n')
+                with open(os.path.join(temp_directory, name)) as output:
+                    self.assertEqual(expected, output.read(), name)
+        finally:
+            shutil.rmtree(temp_directory)
+
     def test_recursive_should_not_crash_on_unicode_filename(self):
         temp_directory = mkdtemp(dir='.')
         try:
@@ -5873,6 +6031,21 @@ for i in range(3):
         finally:
             shutil.rmtree(temp_directory)
 
+    def test_exclude_filename_with_spaces(self):
+        with temporary_project_directory() as dirname:
+            filename = os.path.join(dirname, 'a b.py')
+            with open(filename, 'w') as output:
+                output.write('x=1  \n')
+
+            p = Popen(list(AUTOPEP8_CMD_TUPLE) +
+                      [dirname, '--recursive', '--exclude=a b.py,other.py',
+                       '--diff'],
+                      stdout=PIPE)
+            result = p.communicate()[0].decode('utf-8')
+
+            self.assertEqual('', result)
+            self.assertEqual(autopep8.EXIT_CODE_OK, p.returncode)
+
     def test_invalid_option_combinations(self):
         line = "'abc'  \n"
         with temporary_file_context(line) as filename:
@@ -5945,6 +6118,33 @@ for i in range(3):
             fixed,
             process.communicate(line.encode('utf-8'))[0].decode('utf-8'))
 
+    def test_standard_in_with_non_ascii(self):
+        line = 'print( "こんにちは" )\n'
+        fixed = 'print("こんにちは")' + os.linesep
+        process = Popen(list(AUTOPEP8_CMD_TUPLE) +
+                        ['-'],
+                        stdout=PIPE,
+                        stdin=PIPE)
+        self.assertEqual(
+            fixed,
+            process.communicate(line.encode('utf-8'))[0].decode('utf-8'))
+
+    def test_standard_in_with_non_ascii_and_ascii_console(self):
+        # the console encoding used to decide how stdin was decoded, so any
+        # non-ASCII source crashed under a legacy code page
+        line = 'print( "こんにちは" )\n'
+        env = os.environ.copy()
+        env['PYTHONIOENCODING'] = 'ascii'
+        process = Popen(list(AUTOPEP8_CMD_TUPLE) +
+                        ['-'],
+                        stdout=PIPE,
+                        stderr=PIPE,
+                        stdin=PIPE,
+                        env=env)
+        _output, _error = process.communicate(line.encode('utf-8'))
+        self.assertEqual(process.returncode, autopep8.EXIT_CODE_OK,
+                         _error.decode('utf-8', 'replace'))
+
     def test_exit_code_should_be_set_when_standard_in(self):
         line = 'print( 1 )\n'
         process = Popen(list(AUTOPEP8_CMD_TUPLE) +
@@ -5980,6 +6180,17 @@ class ConfigurationTests(unittest.TestCase):
             [os.path.join(FAKE_CONFIGURATION, 'foo.py'),
              '--global-config={}'.format(os.devnull),
              '-vvv'],
+            apply_config=True)
+        self.assertEqual(args.indent_size, 2)
+
+    def test_local_config_with_mixed_abs_rel_paths(self):
+        # os.path.commonpath() raises ValueError when absolute and
+        # relative paths are mixed.
+        abs_path = os.path.join(FAKE_CONFIGURATION, 'foo.py')
+        rel_path = os.path.relpath(abs_path)
+        args = autopep8.parse_args(
+            [abs_path, rel_path, '--diff',
+             '--global-config={}'.format(os.devnull)],
             apply_config=True)
         self.assertEqual(args.indent_size, 2)
 
@@ -6081,6 +6292,21 @@ aggressive=1
                 apply_config=True)
             self.assertEqual(args.aggressive, 2)
 
+    def test_pyproject_toml_config_with_mixed_abs_rel_paths(self):
+        # os.path.commonpath() raises ValueError when absolute and
+        # relative paths are mixed.
+        with temporary_project_directory() as dirname:
+            pyproject_toml = os.path.join(dirname, 'pyproject.toml')
+            with open(pyproject_toml, 'w') as fp:
+                fp.write('[tool.autopep8]\naggressive=2\n')
+            abs_path = os.path.join(dirname, 'foo.py')
+            rel_path = os.path.relpath(abs_path)
+            args = autopep8.parse_args(
+                [abs_path, rel_path, '--diff',
+                 '--global-config={}'.format(os.devnull)],
+                apply_config=True)
+            self.assertEqual(args.aggressive, 2)
+
 
 class ConfigurationFileTests(unittest.TestCase):
 
@@ -6114,6 +6340,28 @@ class ConfigurationFileTests(unittest.TestCase):
                     self.assertEqual(p.returncode, autopep8.EXIT_CODE_OK,
                                      error.decode('utf-8'))
                     self.assertEqual(output.decode('utf-8'), expected)
+
+    def test_flake8_error_code_separators(self):
+        line = 'x=1  \n'
+        for option, expected in [('ignore', line), ('select', 'x = 1\n')]:
+            for codes in ['E225,W291', 'E225 W291', 'E225\tW291',
+                          '\n    E225\n    W291', '\n    E225,\n    W291,']:
+                with self.subTest(option=option, codes=codes):
+                    with temporary_project_directory() as dirname:
+                        config = '[flake8]\n{} = {}\n'.format(option, codes)
+                        with open(os.path.join(dirname, '.flake8'), 'w') as fp:
+                            fp.write(config)
+                        filename = os.path.join(dirname, 'foo.py')
+                        with open(filename, 'w') as fp:
+                            fp.write(line)
+
+                        p = Popen(list(AUTOPEP8_CMD_TUPLE) +
+                                  [filename, '--global-config', os.devnull],
+                                  stdout=PIPE)
+                        result = p.communicate()[0].decode('utf-8')
+
+                        self.assertEqual(expected, result)
+                        self.assertEqual(autopep8.EXIT_CODE_OK, p.returncode)
 
     def test_pyproject_toml_with_flake8_config(self):
         """override to flake8 config"""
@@ -6209,6 +6457,29 @@ print(111, 111, 111, 111, 222, 222, 222, 222, 222, 222, 222, 222, 222, 333, 333,
         fixed = """\
 print(111, 111, 111, 111, 222, 222, 222, 222,
       222, 222, 222, 222, 222, 333, 333, 333, 333)
+"""
+        with autopep8_context(line, options=['--experimental']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_e501_experimental_with_unbalanced_multiline_fragment(self):
+        # A long physical line that is only a fragment of a larger
+        # multi-line statement has unbalanced brackets. Reflowing it used
+        # to drive the bracket depth negative and raise an AssertionError
+        # (see issue #784). It should be handled gracefully instead.
+        line = """\
+def do_tables(metadata):
+    x = SomeTable('test', metadata,
+                  Column('col_a', SmallInteger, nullable=False, default=some_model_name.SomeClassName.REVIEW_STATUS_UNAVAILABLE),
+                  Column('col_b', Boolean, nullable=False),  # some comment
+                  )
+"""
+        fixed = """\
+def do_tables(metadata):
+    x = SomeTable('test', metadata,
+                  Column('col_a', SmallInteger, nullable=False,
+                         default=some_model_name.SomeClassName.REVIEW_STATUS_UNAVAILABLE),
+                  Column('col_b', Boolean, nullable=False),  # some comment
+                  )
 """
         with autopep8_context(line, options=['--experimental']) as result:
             self.assertEqual(fixed, result)
@@ -7456,6 +7727,18 @@ fstring = {"some_key": f"There is a string value inside of an f string, which it
         with autopep8_context(line, options=['--experimental']) as result:
             self.assertEqual(line, result)
 
+    @unittest.skipIf(sys.version_info < (3, 12), 'not support in Python3.11 and lower version')
+    def test_e501_experimental_effected_with_fstring(self):
+        line="""\
+foo = f"11111111111111111111111111111111111111111111111111111111111111111{variable}{variable_1}:{variable_2}   "
+"""
+        fixed="""\
+foo = f"11111111111111111111111111111111111111111111111111111111111111111{
+    variable}{variable_1}:{variable_2}   "
+"""
+        with autopep8_context(line, options=['--experimental']) as result:
+            self.assertEqual(fixed, result)
+
 
 def fix_e266(source):
     with autopep8_context(source, options=['--select=E266']) as result:
@@ -7545,6 +7828,38 @@ def capture_stderr(sio):
         yield
     finally:
         sys.stderr = _tmp
+
+
+@contextlib.contextmanager
+def replace_stdin(raw, encoding=None):
+    """Stand in for sys.stdin with something whose buffer yields ``raw``."""
+    class _Stdin(object):
+        def __init__(self, data, stream_encoding):
+            self.buffer = io.BytesIO(data)
+            self.encoding = stream_encoding
+
+    _tmp = sys.stdin
+    sys.stdin = _Stdin(raw, encoding)
+    try:
+        yield
+    finally:
+        sys.stdin = _tmp
+
+
+@contextlib.contextmanager
+def replace_stdout():
+    """Stand in for sys.stdout, yielding the buffer that was written to."""
+    class _Stdout(object):
+        def __init__(self):
+            self.buffer = io.BytesIO()
+
+    _tmp = sys.stdout
+    replacement = _Stdout()
+    sys.stdout = replacement
+    try:
+        yield replacement.buffer
+    finally:
+        sys.stdout = _tmp
 
 
 if __name__ == '__main__':

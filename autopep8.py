@@ -995,6 +995,11 @@ class FixPEP8(object):
         if not (target in self.imports and self.imports[target] != line_index):
             mod_offset = get_module_imports_on_top_of_file(self.source,
                                                            line_index)
+            disabled_ranges = get_disabled_ranges(
+                ''.join(self.original_source))
+            if any(start <= line_index + 1 and end >= mod_offset + 1
+                   for start, end in disabled_ranges):
+                return []
             self.source[mod_offset] = line + self.source[mod_offset]
         for offset in range(i):
             self.source[line_index+offset] = ''
@@ -1601,6 +1606,12 @@ def get_module_imports_on_top_of_file(source, import_line_index):
             continue
         elif line.startswith('#'):
             continue
+        elif line[:1].isspace():
+            # An indented line, so we are inside a block: for example the
+            # imports in a "try: import x / except ImportError:" at the top
+            # of the file. Returning this position would move a module level
+            # import into that block.
+            continue
 
         if line.startswith('import '):
             if cnt == import_line_index:
@@ -2159,6 +2170,9 @@ class ReformattedLines(object):
 
              # Don't place a space before a colon.
              curr_text[0] != ':' and
+
+             # Don't place a space inside an f-string
+             not self._in_fstring and
 
              # Don't split up ending brackets by spaces.
              ((prev_text[-1] in '}])' and curr_text[0] not in '.,}])') or
@@ -2833,6 +2847,29 @@ def _reflow_lines(parsed_tokens, indentation, max_line_length,
     return lines.emit()
 
 
+def _tokens_have_balanced_brackets(tokens):
+    """Return True if the brackets in the tokens open and close cleanly.
+
+    The reflow machinery (``ReformattedLines``) assumes every closing
+    bracket has a matching opening bracket earlier in the same token
+    stream. A physical line that is only a fragment of a larger
+    multi-line statement can start or end in the middle of a bracket,
+    which would make the running depth go negative (or leave it above
+    zero at the end) and trigger an ``AssertionError`` during reflow.
+
+    """
+    depth = 0
+    for tok in tokens:
+        token_string = tok[1]
+        if token_string in ('(', '[', '{'):
+            depth += 1
+        elif token_string in (')', ']', '}'):
+            depth -= 1
+            if depth < 0:
+                return False
+    return depth == 0
+
+
 def _shorten_line_at_tokens_new(tokens, source, indentation,
                                 max_line_length):
     """Shorten the line taking its length into account.
@@ -2844,6 +2881,12 @@ def _shorten_line_at_tokens_new(tokens, source, indentation,
     # Yield the original source so to see if it's a better choice than the
     # shortened candidate lines we generate here.
     yield indentation + source
+
+    if not _tokens_have_balanced_brackets(tokens):
+        # The tokens are only a fragment of a larger multi-line statement
+        # (unbalanced brackets). Reflowing them would drive the bracket
+        # depth negative and crash, so leave the line unchanged.
+        return
 
     parsed_tokens = _parse_tokens(tokens)
 
@@ -3241,7 +3284,11 @@ def _leading_space_count(line):
 def check_syntax(code):
     """Return True if syntax is okay."""
     try:
-        return compile(code, '<string>', 'exec', dont_inherit=True)
+        # User code may contain `x is 0` etc. Compiling that emits
+        # SyntaxWarning on 3.8+; this is a syntax probe, not a lint.
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', SyntaxWarning)
+            return compile(code, '<string>', 'exec', dont_inherit=True)
     except (SyntaxError, TypeError, ValueError):
         return False
 
@@ -3454,18 +3501,13 @@ def commented_out_code_lines(source):
 
             if token_type == tokenize.COMMENT:
                 stripped_line = token_string.lstrip('#').strip()
-                with warnings.catch_warnings():
-                    # ignore SyntaxWarning in Python3.8+
-                    # refs:
-                    #   https://bugs.python.org/issue15248
-                    #   https://docs.python.org/3.8/whatsnew/3.8.html#other-language-changes
-                    warnings.filterwarnings("ignore", category=SyntaxWarning)
-                    if (
-                        ' ' in stripped_line and
-                        '#' not in stripped_line and
-                        check_syntax(stripped_line)
-                    ):
-                        line_numbers.append(start_row)
+                # check_syntax() already suppresses SyntaxWarning.
+                if (
+                    ' ' in stripped_line and
+                    '#' not in stripped_line and
+                    check_syntax(stripped_line)
+                ):
+                    line_numbers.append(start_row)
     except (SyntaxError, tokenize.TokenError):
         pass
 
@@ -3972,12 +4014,12 @@ def parse_args(arguments, apply_config=False):
 
     if args.select:
         args.select = _expand_codes(
-            _split_comma_separated(args.select),
-            (_split_comma_separated(args.ignore) if args.ignore else [])
+            _split_codes(args.select),
+            (_split_codes(args.ignore) if args.ignore else [])
         )
 
     if args.ignore:
-        args.ignore = _split_comma_separated(args.ignore)
+        args.ignore = _split_codes(args.ignore)
         if all(
                 not any(
                     conflicting_code.startswith(ignore_code)
@@ -3991,7 +4033,7 @@ def parse_args(arguments, apply_config=False):
             # Enable everything by default if aggressive.
             args.select = {'E', 'W1', 'W2', 'W3', 'W6'}
         else:
-            args.ignore = _split_comma_separated(DEFAULT_IGNORE)
+            args.ignore = _split_codes(DEFAULT_IGNORE)
 
     if args.exclude:
         args.exclude = _split_comma_separated(args.exclude)
@@ -4069,8 +4111,8 @@ def read_config(args, parser):
         config.read(args.global_config)
 
         if not args.ignore_local_config:
-            parent = tail = args.files and os.path.abspath(
-                os.path.commonprefix(args.files))
+            parent = tail = args.files and os.path.commonpath(
+                [os.path.abspath(fn) for fn in args.files])
             while tail:
                 if config.read([os.path.join(parent, fn)
                                 for fn in PROJECT_CONFIG]):
@@ -4120,8 +4162,8 @@ def read_pyproject_toml(args, parser):
     config = None
 
     if not args.ignore_local_config:
-        parent = tail = args.files and os.path.abspath(
-            os.path.commonprefix(args.files))
+        parent = tail = args.files and os.path.commonpath(
+            [os.path.abspath(fn) for fn in args.files])
         while tail:
             pyproject_toml = os.path.join(parent, "pyproject.toml")
             if os.path.exists(pyproject_toml):
@@ -4166,6 +4208,11 @@ def read_pyproject_toml(args, parser):
         parser.set_defaults(**defaults)
 
     return parser
+
+
+def _split_codes(string):
+    """Return a set of error codes separated by commas or whitespace."""
+    return {code for code in re.split(r'[,\s]+', string) if code}
 
 
 def _split_comma_separated(string):
@@ -4518,7 +4565,7 @@ def fix_multiple_files(filenames, options, output=None):
 
 def is_python_file(filename):
     """Return True if filename is Python file."""
-    if filename.endswith('.py'):
+    if filename.endswith(('.py', '.pyi')):
         return True
 
     try:
@@ -4556,12 +4603,30 @@ def wrap_output(output, encoding):
     """Return output with specified encoding."""
     return codecs.getwriter(encoding)(output.buffer
                                       if hasattr(output, 'buffer')
-                                      else output)
+                                      else output,
+                                      'backslashreplace')
 
 
 def get_encoding():
     """Return preferred encoding."""
     return locale.getpreferredencoding() or sys.getdefaultencoding()
+
+
+def read_stdin_source(encoding):
+    """Return standard input decoded the way a source file would be.
+
+    sys.stdin.read() uses the encoding of the console, which on Windows is
+    often a legacy code page. Reading the bytes ourselves lets us fall back
+    the same way detect_encoding() does for files.
+    """
+    raw = sys.stdin.buffer.read()
+    for candidate in (encoding, 'utf-8'):
+        try:
+            return raw.decode(candidate)
+        except (UnicodeDecodeError, LookupError):
+            continue
+    # latin-1 maps every byte, so this is the end of the chain.
+    return raw.decode('latin-1')
 
 
 def main(argv=None, apply_config=True):
@@ -4589,7 +4654,7 @@ def main(argv=None, apply_config=True):
             assert not args.in_place
 
             encoding = sys.stdin.encoding or get_encoding()
-            read_stdin = sys.stdin.read()
+            read_stdin = read_stdin_source(encoding)
             fixed_stdin = fix_code(read_stdin, args, encoding=encoding)
 
             # LineEndingWrapper is unnecessary here due to the symmetry between
