@@ -6137,6 +6137,17 @@ class ConfigurationTests(unittest.TestCase):
             apply_config=True)
         self.assertEqual(args.indent_size, 2)
 
+    def test_local_config_with_mixed_abs_rel_paths(self):
+        # os.path.commonpath() raises ValueError when absolute and
+        # relative paths are mixed.
+        abs_path = os.path.join(FAKE_CONFIGURATION, 'foo.py')
+        rel_path = os.path.relpath(abs_path)
+        args = autopep8.parse_args(
+            [abs_path, rel_path, '--diff',
+             '--global-config={}'.format(os.devnull)],
+            apply_config=True)
+        self.assertEqual(args.indent_size, 2)
+
     def test_config_override(self):
         args = autopep8.parse_args(
             [os.path.join(FAKE_CONFIGURATION, 'foo.py'),
@@ -6232,6 +6243,21 @@ aggressive=1
                 [os.path.join(FAKE_CONFIGURATION, 'foo.py'),
                  '--ignore-local-config',
                  '--global-config={}'.format(filename)],
+                apply_config=True)
+            self.assertEqual(args.aggressive, 2)
+
+    def test_pyproject_toml_config_with_mixed_abs_rel_paths(self):
+        # os.path.commonpath() raises ValueError when absolute and
+        # relative paths are mixed.
+        with temporary_project_directory() as dirname:
+            pyproject_toml = os.path.join(dirname, 'pyproject.toml')
+            with open(pyproject_toml, 'w') as fp:
+                fp.write('[tool.autopep8]\naggressive=2\n')
+            abs_path = os.path.join(dirname, 'foo.py')
+            rel_path = os.path.relpath(abs_path)
+            args = autopep8.parse_args(
+                [abs_path, rel_path, '--diff',
+                 '--global-config={}'.format(os.devnull)],
                 apply_config=True)
             self.assertEqual(args.aggressive, 2)
 
