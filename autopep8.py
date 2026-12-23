@@ -1133,6 +1133,10 @@ class FixPEP8(object):
                     )
                 return []
 
+        # The statements after the colon of a "case" belong to its block.
+        if result['id'] == 'E702' and is_case_block(''.join(logical_lines)):
+            return []
+
         line_index = result['line'] - 1
         target = self.source[line_index]
 
@@ -1707,6 +1711,22 @@ def join_logical_line(logical_line):
 
     return indentation + untokenize_without_newlines(
         generate_tokens(logical_line.lstrip())) + '\n'
+
+
+def is_case_block(source):
+    """Return True if the source is a "case" with statements after the colon.
+
+    "case" is only a keyword in some places, so let the parser decide.
+
+    """
+    source = source.strip()
+    if not source.startswith('case'):
+        return False
+    try:
+        ast.parse('match _:\n ' + source)
+    except (SyntaxError, ValueError):
+        return False
+    return True
 
 
 def untokenize_without_newlines(tokens):
