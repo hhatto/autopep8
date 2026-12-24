@@ -2831,7 +2831,8 @@ def _reflow_lines(parsed_tokens, indentation, max_line_length,
         if (
             first_token and second_token and
             str(second_token)[0] == '(' and
-            len(indentation) + len(first_token) + 1 == len(continued_indent)
+            len(indentation) + len(str(first_token)) + 1 ==
+            len(continued_indent)
         ):
             return None
 

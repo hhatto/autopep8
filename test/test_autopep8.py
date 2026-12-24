@@ -6535,6 +6535,17 @@ print(111, 111, 111, 111, 222, 222, 222, 222,
         with autopep8_context(line, options=['--experimental']) as result:
             self.assertEqual(fixed, result)
 
+    def test_e501_experimental_with_parenthesized_callee(self):
+        line = """\
+(first_function or second_function)(first_argument, second_argument, third_argument)
+"""
+        fixed = """\
+(first_function or second_function)(
+    first_argument, second_argument, third_argument)
+"""
+        with autopep8_context(line, options=['--experimental']) as result:
+            self.assertEqual(fixed, result)
+
     def test_e501_experimental_with_unbalanced_multiline_fragment(self):
         # A long physical line that is only a fragment of a larger
         # multi-line statement has unbalanced brackets. Reflowing it used
