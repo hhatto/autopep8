@@ -4263,6 +4263,30 @@ MY_CONST = [
         with autopep8_context(line) as result:
             self.assertEqual(fixed, result)
 
+    def test_e702_with_case_block(self):
+        line = """\
+match command:
+    case 1: x = 1; y = 2
+    case Point(x=0,
+               y=0): x = 3; y = 4
+"""
+        with autopep8_context(line) as result:
+            self.assertEqual(line, result)
+
+    def test_e702_with_case_as_identifier(self):
+        line = """\
+case = {1: 2}; x = 1
+case: int = 1; y = 2
+"""
+        fixed = """\
+case = {1: 2}
+x = 1
+case: int = 1
+y = 2
+"""
+        with autopep8_context(line) as result:
+            self.assertEqual(fixed, result)
+
     def test_e702_with_e701_and_only_select_e702_option(self):
         line = """\
 for i in range(3):
