@@ -8301,6 +8301,32 @@ x = foo(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
         with autopep8_context(line, options=['--experimental']) as result:
             self.assertEqual(fixed, result)
 
+    def test_e501_experimental_with_nested_format_spec_in_fstring(self):
+        line = """\
+print(f"{name:{width}}", first_long_argument_name, second_long_argument_name, third_argument)
+"""
+        fixed = """\
+print(f"{name:{width}}", first_long_argument_name,
+      second_long_argument_name, third_argument)
+"""
+        with autopep8_context(line, options=['--experimental']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_e501_experimental_does_not_break_text_of_fstring(self):
+        line = '''\
+print(f"""{name} [-h|-d|-e|-u] [file|-]
+    -h: print this help message""")
+'''
+        fixed = '''\
+print(
+    f"""{name} [-h|-d|-e|-u] [file|-]
+    -h: print this help message""")
+'''
+        with autopep8_context(
+                line, options=['--experimental', '--max-line-length=30']
+        ) as result:
+            self.assertEqual(fixed, result)
+
 
 def fix_e266(source):
     with autopep8_context(source, options=['--select=E266']) as result:
