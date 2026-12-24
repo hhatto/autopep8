@@ -6603,6 +6603,12 @@ if True:
             '    def ' + 'long_' * 13 + '(self):  # type: () -> None\n'
             '        pass\n',
             'value = "' + 'x' * 60 + '"  # type: str\n',
+            # A long type comment that dominates the line length. Moving
+            # the comment above the statement would make the line longer
+            # and produce a syntax error, so the comment must stay attached.
+            'value = "' + 'x' * 10 + '"  # type: (int, str, bytes, bytearray, '
+            'memoryview, array.array, numpy.ndarray, datetime.datetime, '
+            'decimal.Decimal, typing.Any) -> None\n',
         )
         for source in sources:
             for options in ([], ['--aggressive'], ['--experimental']):
@@ -6612,6 +6618,16 @@ if True:
                         self.assertEqual(
                             before,
                             ast.dump(ast.parse(result, type_comments=True)))
+                        # The type comment must remain attached to the
+                        # statement line rather than being moved above it.
+                        for line in result.splitlines():
+                            if '# type:' in line:
+                                self.assertTrue(
+                                    line.split('# type:', 1)[0].strip(),
+                                    'type comment moved to its own line')
+                                break
+                        else:
+                            self.fail('type comment not found')
 
     def test_e501_experimental_with_inline_comments_should_skip_multiline(
             self):
