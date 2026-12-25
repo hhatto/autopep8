@@ -3939,10 +3939,21 @@ def parse_args(arguments, apply_config=False):
     args.files = [decode_filename(name) for name in args.files]
 
     if apply_config:
+        try:
+            pyproject_config = _read_pyproject_toml(args) or {}
+        except Exception:
+            pyproject_config = {}
+        for key in ('global-config', 'global_config'):
+            if key in pyproject_config:
+                parser.set_defaults(global_config=pyproject_config[key])
+                # Explicit command-line options still take precedence.
+                args = parser.parse_args(arguments)
+                break
         parser = read_config(args, parser)
         # prioritize settings when exist pyproject.toml's tool.autopep8 section
         try:
-            parser_with_pyproject_toml = read_pyproject_toml(args, parser)
+            parser_with_pyproject_toml = read_pyproject_toml(
+                args, parser, config=pyproject_config)
         except Exception:
             parser_with_pyproject_toml = None
         if parser_with_pyproject_toml:
@@ -4156,8 +4167,8 @@ def read_config(args, parser):
     return parser
 
 
-def read_pyproject_toml(args, parser):
-    """Read pyproject.toml and load configuration."""
+def _read_pyproject_toml(args):
+    """Read the local or global TOML configuration."""
     if sys.version_info >= (3, 11):
         import tomllib
     else:
@@ -4183,11 +4194,16 @@ def read_pyproject_toml(args, parser):
 
     if not config:
         return None
-
-    if config.get("tool", {}).get("autopep8") is None:
-        return None
-
     config = config.get("tool", {}).get("autopep8")
+    return config if isinstance(config, dict) else None
+
+
+def read_pyproject_toml(args, parser, config=None):
+    """Read pyproject.toml and load configuration."""
+    if config is None:
+        config = _read_pyproject_toml(args)
+    if not config:
+        return None
 
     defaults = {}
     option_list = {o.dest: o.type or type(o.default)
