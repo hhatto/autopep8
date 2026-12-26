@@ -1574,8 +1574,16 @@ def get_module_imports_on_top_of_file(source, import_line_index):
         return line and (line[0] == '"' or line[0] == "'")
 
     def is_future_import(line):
-        nodes = ast.parse(line)
-        for n in nodes.body:
+        """Return whether the statement is a "__future__" import.
+
+        None is returned when the line holds no statement at all, such as a
+        comment or a blank line.
+
+        """
+        nodes = ast.parse(line).body
+        if not nodes:
+            return None
+        for n in nodes:
             if isinstance(n, ast.ImportFrom) and n.module == '__future__':
                 return True
         return False
@@ -1583,15 +1591,24 @@ def get_module_imports_on_top_of_file(source, import_line_index):
     def has_future_import(source):
         offset = 0
         line = ''
+        found = False
+        found_offset = 0
         for _, next_line in source:
             for line_part in next_line.strip().splitlines(True):
                 line = line + line_part
                 try:
-                    return is_future_import(line), offset
+                    is_future = is_future_import(line)
                 except SyntaxError:
                     continue
+                line = ''
+                if is_future is False:
+                    return found, found_offset
+                if is_future:
+                    found = True
+                    found_offset = offset
+                break
             offset += 1
-        return False, offset
+        return found, found_offset
 
     allowed_try_keywords = ('try', 'except', 'else', 'finally')
     in_docstring = False

@@ -2688,6 +2688,40 @@ class SystemTestsE4(unittest.TestCase):
         with autopep8_context(line) as result:
             self.assertEqual(fixed, result)
 
+    def test_e402_with_multiple_future_imports(self):
+        line = """\
+from __future__ import absolute_import
+from __future__ import division
+a = 1
+import os
+"""
+        fixed = """\
+from __future__ import absolute_import
+from __future__ import division
+import os
+a = 1
+"""
+        with autopep8_context(line) as result:
+            self.assertEqual(fixed, result)
+
+    def test_e402_with_commented_future_imports(self):
+        line = """\
+from __future__ import absolute_import
+# comment
+from __future__ import division
+a = 1
+import os
+"""
+        fixed = """\
+from __future__ import absolute_import
+# comment
+from __future__ import division
+import os
+a = 1
+"""
+        with autopep8_context(line) as result:
+            self.assertEqual(fixed, result)
+
     def test_e401_with_multiline_from_import(self):
         line = """\
 from os import (
