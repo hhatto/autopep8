@@ -170,7 +170,9 @@ def foo():
 """))
 
     def test_supported_fixes(self):
-        self.assertIn('E121', [f[0] for f in autopep8.supported_fixes()])
+        fixes = dict(autopep8.supported_fixes())
+        self.assertIn('E111', fixes)
+        self.assertIn('E121', fixes)
 
     def test_shorten_comment(self):
         self.assertEqual('# ' + '=' * 72 + '\n',
@@ -6158,7 +6160,8 @@ for i in range(3):
 
     def test_list_fixes(self):
         with autopep8_subprocess('', options=['--list-fixes']) as (result, retcode):
-            self.assertIn('E121', result)
+            self.assertIn('E111 - ', result)
+            self.assertIn('E121 - ', result)
             self.assertEqual(retcode, autopep8.EXIT_CODE_OK)
 
     def test_fixpep8_class_constructor(self):
