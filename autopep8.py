@@ -1741,25 +1741,37 @@ def untokenize_without_newlines(tokens):
     text = ''
     last_row = 0
     last_column = -1
+    last_type = None
 
     for t in tokens:
+        token_type = t[0]
         token_string = t[1]
         (start_row, start_column) = t[2]
         (end_row, end_column) = t[3]
+        # Not every "\n" token is a line end, it can be text of an f-string.
+        is_newline = token_type in (tokenize.NEWLINE, tokenize.NL)
 
         if start_row > last_row:
             last_column = 0
         if (
-            (start_column > last_column or token_string == '\n') and
+            IS_SUPPORT_TOKEN_FSTRING and
+            last_type == tokenize.FSTRING_MIDDLE and
+            start_column > last_column
+        ):
+            # The token for "{{" or "}}" holds only the first brace.
+            text += text[-1]
+        elif (
+            (start_column > last_column or is_newline) and
             not text.endswith(' ')
         ):
             text += ' '
 
-        if token_string != '\n':
+        if not is_newline:
             text += token_string
 
         last_row = end_row
         last_column = end_column
+        last_type = token_type
 
     return text.rstrip()
 
@@ -2940,6 +2952,7 @@ def _shorten_line_at_tokens(tokens, source, indentation, indent_word,
 
     """
     offsets = []
+    fstring_depth = 0
     for (index, _t) in enumerate(token_offsets(tokens)):
         (token_type,
          token_string,
@@ -2947,6 +2960,15 @@ def _shorten_line_at_tokens(tokens, source, indentation, indent_word,
          end_offset) = _t
 
         assert token_type != token.INDENT
+
+        if IS_SUPPORT_TOKEN_FSTRING:
+            # Do not break inside f-strings, which can be nested.
+            if token_type == tokenize.FSTRING_START:
+                fstring_depth += 1
+            elif token_type == tokenize.FSTRING_END:
+                fstring_depth -= 1
+        if fstring_depth:
+            continue
 
         if token_string in key_token_strings:
             # Do not break in containers with zero or one items.

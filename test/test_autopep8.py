@@ -758,6 +758,19 @@ print('python')
     5]
 """))
 
+    def test_join_logical_line_with_fstring_escaped_braces(self):
+        for string in ('f"{{field}} is {value!r}"',
+                       'f"{{{value}}}"',
+                       'f"{{{{value}}}}"',
+                       'f"{{}} {f\'{{{value}}}\'}"',
+                       'f"\\N{DASH}{{ value }}"',
+                       'f"{value:{{}}}"'):
+            with self.subTest(string=string):
+                self.assertEqual(
+                    f'print({string}, value)\n',
+                    autopep8.join_logical_line(
+                        f'print({string},\n      value)\n'))
+
     def test_token_offsets(self):
         text = """\
 1
@@ -4216,6 +4229,63 @@ connector = f"socks5://{user}:{password}:{url}:{port}"
 """
         with autopep8_context(line) as result:
             self.assertEqual(line, result)
+
+    def test_e501_aggressive_keeps_fstring_escaped_braces(self):
+        string = 'f"{{field}} must be one of {list(content_types)}, not {value!r}"'
+        line = f"""\
+class Metadata:
+    def check(self, content_types, value):
+        if value not in content_types:
+            raise self.invalid(
+                {string}
+            )
+"""
+        for option in ('-a', '-aa'):
+            with self.subTest(option=option):
+                with autopep8_context(line, options=[option]) as result:
+                    self.assertIn(string, result)
+
+    def test_e501_aggressive_keeps_newline_in_fstring(self):
+        name = 'name_of_a_rather_long_variable_that_fills_the_line'
+        for start, end in (("f'''{{{{\n{x", "\n}'''"),
+                           ("f'''{x}\n{y}'''", "")):
+            line = f"""\
+def check(x, y):
+    return some_function_name({start}{end},
+                              {name}, {name})
+"""
+            with self.subTest(start=start):
+                with autopep8_context(line, options=['-aa']) as result:
+                    self.assertIn(start, result)
+
+    def test_e501_aggressive_effected_with_fstring(self):
+        line = """\
+def merge(dest, upd, merge_lists):
+    if dest:
+        raise ValueError(f"With {merge_lists=} the values of {dest} and {upd} cannot be merged")
+"""
+        fixed = """\
+def merge(dest, upd, merge_lists):
+    if dest:
+        raise ValueError(
+            f"With {merge_lists=} the values of {dest} and {upd} cannot be merged")
+"""
+        for option in ('-a', '-aa'):
+            with self.subTest(option=option):
+                with autopep8_context(line, options=[option]) as result:
+                    self.assertEqual(fixed, result)
+
+    def test_e501_aggressive_not_effected_with_nested_fstring(self):
+        line = """\
+def check(name, names, first):
+    if name:
+        raise ValueError(
+            f"{f'{name}' + first} must be one of {list(names)}, but it is {name!r}")
+"""
+        for option in ('-a', '-aa'):
+            with self.subTest(option=option):
+                with autopep8_context(line, options=[option]) as result:
+                    self.assertEqual(line, result)
 
     def test_e502(self):
         line = "print('abc'\\\n      'def')\n"
