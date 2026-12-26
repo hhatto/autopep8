@@ -3997,6 +3997,28 @@ def foo(sldfkjlsdfsdf, kksdfsdfsf, sdfsdfsdf, sdfsdfkdk, szdfsdfsdf,
         with autopep8_context(line, options=['--aggressive']) as result:
             self.assertEqual(fixed, result)
 
+    def test_e501_aggressive_does_not_split_unary_minus(self):
+        line = """\
+very_long_variable_name = [1231980429, -23183829038120, -32189308390, -1382928391083290, 18239018391203892, -78129380391839201, 714128390283, -23138290831]
+"""
+        fixed = """\
+very_long_variable_name = [1231980429, -23183829038120, -32189308390, -1382928391083290,
+                           18239018391203892, -78129380391839201, 714128390283, -23138290831]
+"""
+        with autopep8_context(line, options=['--aggressive']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_e501_does_not_split_unary_minus(self):
+        line = """\
+very_long_variable_name = [1231980429, -23183829038120, -32189308390, -1382928391083290, 18239018391203892, -78129380391839201, 714128390283, -23138290831]
+"""
+        fixed = """\
+very_long_variable_name = [1231980429, -23183829038120, -32189308390, -1382928391083290,
+                           18239018391203892, -78129380391839201, 714128390283, -23138290831]
+"""
+        with autopep8_context(line) as result:
+            self.assertEqual(fixed, result)
+
     def test_e501_aggressive_with_async_def(self):
         line = """\
 async def foo(sldfkjlsdfsdf, kksdfsdfsf,sdfsdfsdf, sdfsdfkdk, szdfsdfsdf, sdfsdfsdfsdlkfjsdlf, sdfsdfddf,sdfsdfsfd, sdfsdfdsf):
