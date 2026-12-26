@@ -20,6 +20,7 @@ import unittest
 import warnings
 
 from io import StringIO
+from unittest import mock
 
 ROOT_DIR = os.path.split(os.path.abspath(os.path.dirname(__file__)))[0]
 
@@ -110,6 +111,28 @@ class UnitTests(unittest.TestCase):
         with warnings.catch_warnings(record=True):
             self.assertTrue(autopep8.readlines_from_file(
                 os.path.join(ROOT_DIR, 'test', 'bad_encoding2.py')))
+
+    def test_custom_formatwarning(self):
+        self.assertEqual(
+            'DeprecationWarning: message\n',
+            autopep8._custom_formatwarning(
+                'message', DeprecationWarning, 'foo.py', 1))
+
+    def test_reindenter_with_invalid_indent_size(self):
+        source = 'if True:\n  pass\n'
+        self.assertEqual(source, autopep8.Reindenter(source).run(0))
+
+    def test_fix_e116_should_ignore_non_comment(self):
+        source = 'if True:\n    pass\n'
+        fixer = autopep8.FixPEP8('', None, contents=source)
+        self.assertEqual([], fixer.fix_e116({'line': 2}))
+        self.assertEqual(source, ''.join(fixer.source))
+
+    def test_fix_e117_should_ignore_single_tab(self):
+        source = 'if True:\n\tpass\n'
+        fixer = autopep8.FixPEP8('', None, contents=source)
+        self.assertEqual([], fixer.fix_e117({'line': 2}))
+        self.assertEqual(source, ''.join(fixer.source))
 
     def test_fix_whitespace(self):
         self.assertEqual(
@@ -2589,6 +2612,26 @@ a = 1     # (E305)
         with autopep8_context(line) as result:
             self.assertEqual(fixed, result)
 
+    def test_e305_with_comments_before_statement(self):
+        line = """\
+def f():
+    pass
+# comment 1
+# comment 2
+x = 1
+"""
+        fixed = """\
+def f():
+    pass
+
+
+# comment 1
+# comment 2
+x = 1
+"""
+        with autopep8_context(line, options=['--select=E305']) as result:
+            self.assertEqual(fixed, result)
+
 
 class SystemTestsE4(unittest.TestCase):
 
@@ -4632,6 +4675,13 @@ if role not in ("domaincontroller_master",
                               options=['-aa', '--select=E714']) as result:
             self.assertEqual(fixed, result)
 
+    def test_e714_with_is_not(self):
+        line = 'if not x is None and y is not None:\n    pass\n'
+        fixed = 'if x is not None and y is not None:\n    pass\n'
+        with autopep8_context(line,
+                              options=['-aa', '--select=E714']) as result:
+            self.assertEqual(fixed, result)
+
     def test_e714_chain(self):
         line = 'if not x is y or not x is z:\n    pass\n'
         fixed = 'if x is not y or x is not z:\n    pass\n'
@@ -5241,6 +5291,26 @@ if True:
         with autopep8_context(line, options=['-aa', '--select=E,W50']) as result:
             self.assertEqual(fixed, result)
 
+    @unittest.skipIf(
+        sys.version_info < (3, 12) or sys.implementation.name == 'pypy',
+        'unterminated string literals can be tokenized')
+    def test_w503_with_string_containing_space_after_operator(self):
+        line = """\
+x = (a
+     +"b c")
+"""
+        with autopep8_context(line, options=['--select=W503']) as result:
+            self.assertEqual(line, result)
+
+    def test_w504_with_operator_after_multiline_string(self):
+        line = """\
+x = (\'\'\'a
+b\'\'\' +
+     c)
+"""
+        with autopep8_context(line, options=['--select=W504']) as result:
+            self.assertEqual(line, result)
+
 
 class SystemTestsW6(unittest.TestCase):
 
@@ -5773,6 +5843,17 @@ random.seed(12)
                                                    target_line_index)
         # lines 1-3 are the body of the try block
         self.assertNotIn(result, (1, 2, 3))
+
+    def test_get_module_imports_with_empty_source(self):
+        self.assertEqual(0, get_module_imports_on_top_of_file([], 0))
+
+    def test_get_module_imports_with_only_future_import(self):
+        source = ['from __future__ import annotations\n']
+        self.assertEqual(1, get_module_imports_on_top_of_file(source, 1))
+
+    def test_get_module_imports_should_skip_target_from_import(self):
+        source = ['from a import b\n', 'import os\n']
+        self.assertEqual(1, get_module_imports_on_top_of_file(source, 0))
 
 
 class CommandLineTests(unittest.TestCase):
@@ -6356,6 +6437,193 @@ for i in range(3):
         )
 
 
+class MainTests(unittest.TestCase):
+
+    """Run main() in this process, unlike CommandLineTests."""
+
+    def run_main(self, *arguments):
+        """Return (exit code, stdout, stderr)."""
+        stdout = io.TextIOWrapper(io.BytesIO(), encoding='utf-8', newline='')
+        stderr = StringIO()
+        with contextlib.redirect_stdout(stdout), \
+                contextlib.redirect_stderr(stderr):
+            try:
+                code = autopep8.main(['autopep8'] + list(arguments),
+                                     apply_config=False)
+            except SystemExit as exception:
+                code = exception.code
+        stdout.flush()
+        return (code,
+                stdout.buffer.getvalue().decode('utf-8'),
+                stderr.getvalue())
+
+    def test_standard_out(self):
+        with temporary_file_context('x=1\n') as filename:
+            for options, expected in [
+                    ([], autopep8.EXIT_CODE_OK),
+                    (['--exit-code'], autopep8.EXIT_CODE_EXISTS_DIFF)]:
+                with self.subTest(options=options):
+                    code, stdout, _ = self.run_main(filename, *options)
+                    self.assertEqual('x = 1\n', stdout)
+                    self.assertEqual(expected, code or autopep8.EXIT_CODE_OK)
+
+    def test_arguments_default_to_sys_argv(self):
+        with temporary_file_context('x=1\n') as filename:
+            with mock.patch.object(sys, 'argv', ['autopep8', filename]), \
+                    replace_stdout() as buffer:
+                autopep8.main(apply_config=False)
+            self.assertEqual(b'x = 1\n', buffer.getvalue())
+
+    def test_diff(self):
+        with temporary_file_context('x=1\n') as filename:
+            code, stdout, _ = self.run_main(
+                filename, '--diff', '--exit-code')
+        self.assertEqual(autopep8.EXIT_CODE_EXISTS_DIFF, code)
+        self.assertIn('-x=1\n+x = 1\n', stdout)
+
+    def test_diff_without_changes(self):
+        with temporary_file_context('x = 1\n') as filename:
+            code, stdout, _ = self.run_main(
+                filename, '--diff', '--exit-code')
+        self.assertFalse(code)
+        self.assertEqual('', stdout)
+
+    def test_in_place(self):
+        with temporary_file_context('x=1\n') as filename:
+            code, stdout, _ = self.run_main(
+                filename, '--in-place', '--exit-code')
+            self.assertEqual(autopep8.EXIT_CODE_EXISTS_DIFF, code)
+            self.assertEqual('', stdout)
+            with open(filename) as f:
+                self.assertEqual('x = 1\n', f.read())
+
+            # Nothing is left to fix the second time.
+            code, _, _ = self.run_main(filename, '--in-place', '--exit-code')
+            self.assertFalse(code)
+
+    def test_parallel_jobs(self):
+        with temporary_project_directory() as dirname:
+            filenames = [os.path.join(dirname, name)
+                         for name in ('a.py', 'b.py')]
+            for filename in filenames:
+                with open(filename, 'w') as f:
+                    f.write('x=1\n')
+
+            code, stdout, _ = self.run_main(
+                '--jobs=2', '--diff', '--exit-code', *filenames)
+            self.assertEqual(autopep8.EXIT_CODE_EXISTS_DIFF, code)
+            self.assertEqual(2, stdout.count('-x=1\n+x = 1\n'))
+
+            self.run_main('--jobs=2', '--in-place', *filenames)
+            for filename in filenames:
+                with open(filename) as f:
+                    self.assertEqual('x = 1\n', f.read())
+
+    def test_diff_is_encoded_with_parallel_jobs(self):
+        with temporary_file_context('x=1\n') as filename:
+            options = autopep8.parse_args([filename, '--diff', '--jobs=2'])
+            result = autopep8.fix_file(filename, options)
+        self.assertIsInstance(result, bytes)
+        self.assertIn(b'+x = 1\n', result)
+
+    def test_recursive_with_exclude(self):
+        with temporary_project_directory() as dirname:
+            os.mkdir(os.path.join(dirname, 'package'))
+            os.mkdir(os.path.join(dirname, 'skipped_dir'))
+            expected = {
+                'a.py': 'x = 1\n',
+                'skipped.py': 'x=1\n',
+                '.hidden.py': 'x=1\n',
+                'data.txt': 'x=1\n',
+                os.path.join('package', 'b.py'): 'x = 1\n',
+                os.path.join('skipped_dir', 'c.py'): 'x=1\n',
+            }
+            for name in expected:
+                with open(os.path.join(dirname, name), 'w') as f:
+                    f.write('x=1\n')
+
+            self.run_main(dirname, '--recursive', '--in-place',
+                          '--exclude=skipped.py,*/skipped_dir')
+
+            for name, content in expected.items():
+                with self.subTest(name=name):
+                    with open(os.path.join(dirname, name)) as f:
+                        self.assertEqual(content, f.read())
+
+    def test_exclude_file_given_as_argument(self):
+        with temporary_file_context('x=1\n') as filename:
+            self.run_main(filename, '--in-place', '--exclude=' + filename)
+            with open(filename) as f:
+                self.assertEqual('x=1\n', f.read())
+
+    def test_missing_file(self):
+        with temporary_project_directory() as dirname:
+            code, stdout, stderr = self.run_main(
+                os.path.join(dirname, 'missing.py'))
+        self.assertEqual(autopep8.EXIT_CODE_ERROR, code)
+        self.assertEqual('', stdout)
+        self.assertIn('missing.py', stderr)
+
+    def test_list_fixes(self):
+        code, stdout, _ = self.run_main('--list-fixes')
+        self.assertEqual(autopep8.EXIT_CODE_OK, code)
+        self.assertIn('E225 - ', stdout)
+
+    def test_invalid_arguments(self):
+        for arguments, message in [
+                ([], 'incorrect number of arguments'),
+                (['-', 'a.py'], 'cannot mix stdin and regular files'),
+                (['-', '--diff'],
+                 '--diff cannot be used with standard input'),
+                (['-', '--in-place'],
+                 '--in-place cannot be used with standard input'),
+                (['-', '--recursive'],
+                 '--recursive cannot be used with standard input'),
+                (['a.py', 'b.py'], 'only takes one filename'),
+                (['a.py', '--recursive'],
+                 '--recursive must be used with --in-place or --diff'),
+                (['a.py', '--in-place', '--diff'], 'mutually exclusive'),
+                (['a.py', '--max-line-length=0'],
+                 '--max-line-length must be greater than 0'),
+                (['a.py', '--indent-size=0'],
+                 '--indent-size must be greater than 0'),
+                (['a.py', '--jobs=2'], 'parallel jobs requires --in-place'),
+                (['a.py', '--line-range', '0', '2'],
+                 '--range must be positive numbers'),
+                (['a.py', '--line-range', '2', '1'],
+                 'First value of --range should be less than or equal'),
+        ]:
+            with self.subTest(arguments=arguments):
+                code, _, stderr = self.run_main(*arguments)
+                self.assertEqual(autopep8.EXIT_CODE_ARGPARSE_ERROR, code)
+                self.assertIn(message, stderr)
+
+    def test_zero_jobs_should_use_cpu_count(self):
+        with mock.patch('multiprocessing.cpu_count', return_value=3):
+            args = autopep8.parse_args(['a.py', '--in-place', '--jobs=0'])
+        self.assertEqual(3, args.jobs)
+
+    def test_verbose(self):
+        with temporary_file_context('l = 1\n') as filename:
+            _, _, stderr = self.run_main(filename, '-vvv')
+        self.assertIn('[file:{}]'.format(filename), stderr)
+        self.assertIn("'fix_e741' is not defined", stderr)
+
+    def test_verbose_not_fixing(self):
+        line = 'x = "' + 'a' * 100 + '"\n'
+        with temporary_file_context(line) as filename:
+            _, _, stderr = self.run_main(filename, '-vv', '--select=E501')
+        self.assertIn('Not fixing E501 on line 1', stderr)
+
+    def test_verbose_long_line_candidates(self):
+        line = 'x = ' + ' + '.join(['foooooooo'] * 12) + '\n'
+        stderr = io.TextIOWrapper(io.BytesIO(), encoding='utf-8')
+        with capture_stderr(stderr):
+            autopep8.fix_code(line, autopep8.parse_args(['', '-a', '-vvvv']))
+        stderr.flush()
+        self.assertIn('-' * 79, stderr.buffer.getvalue().decode('utf-8'))
+
+
 class ConfigurationTests(unittest.TestCase):
 
     def test_local_config(self):
@@ -6545,6 +6813,39 @@ class ConfigurationFileTests(unittest.TestCase):
 
                         self.assertEqual(expected, result)
                         self.assertEqual(autopep8.EXIT_CODE_OK, p.returncode)
+
+    def test_malformed_config_should_be_ignored(self):
+        with temporary_file_context('max-line-length = 40\n') as config:
+            args = autopep8.parse_args(
+                ['-', '--ignore-local-config', '--global-config=' + config],
+                apply_config=True)
+        self.assertEqual(79, args.max_line_length)
+
+    def test_boolean_config(self):
+        with temporary_file_context(
+                '[pycodestyle]\nhang-closing = true\n') as config:
+            args = autopep8.parse_args(
+                ['-', '--ignore-local-config', '--global-config=' + config],
+                apply_config=True)
+        self.assertIs(True, args.hang_closing)
+
+    def test_pyproject_toml_in_process(self):
+        stderr = StringIO()
+        with temporary_project_directory() as dirname:
+            with open(os.path.join(dirname, 'pyproject.toml'), 'w') as f:
+                f.write('[tool.autopep8]\n'
+                        'ignore = ["E225", "W291"]\n'
+                        'max-line-length = 100\n'
+                        'unknown-option = 1\n')
+            with contextlib.redirect_stderr(stderr):
+                args = autopep8.parse_args(
+                    [os.path.join(dirname, 'foo.py'), '--verbose',
+                     '--global-config=' + os.devnull],
+                    apply_config=True)
+        self.assertLessEqual({'E225', 'W291'}, args.ignore)
+        self.assertEqual(100, args.max_line_length)
+        self.assertFalse(hasattr(args, 'unknown_option'))
+        self.assertIn('key=max-line-length, value=100', stderr.getvalue())
 
     def test_verbose_auto_jobs_config_diagnostics(self):
         config = '[pycodestyle]\njobs=auto\nmax-line-length=88\n'
@@ -7984,6 +8285,18 @@ foo = f"11111111111111111111111111111111111111111111111111111111111111111{variab
         fixed="""\
 foo = f"11111111111111111111111111111111111111111111111111111111111111111{
     variable}{variable_1}:{variable_2}   "
+"""
+        with autopep8_context(line, options=['--experimental']) as result:
+            self.assertEqual(fixed, result)
+
+    @unittest.skipIf(sys.version_info < (3, 12), 'not support in Python3.11 and lower version')
+    def test_e501_experimental_with_fstring_argument(self):
+        line = """\
+x = foo(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, f"{a}", ccccc)
+"""
+        fixed = """\
+x = foo(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
+        bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, f"{a}", ccccc)
 """
         with autopep8_context(line, options=['--experimental']) as result:
             self.assertEqual(fixed, result)

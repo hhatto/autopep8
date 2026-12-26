@@ -52,6 +52,8 @@ build-backend = "setuptools.build_meta"
 
 [dependency-groups]
 dev = [
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
     "tox>=4.71.0",
     "tox-uv>=1.40.1",
 ]
