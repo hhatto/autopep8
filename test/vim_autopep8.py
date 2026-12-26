@@ -6,8 +6,6 @@ Replace ":pyfile" with ":py3file" if Vim is built with Python 3 support.
 
 """
 
-from __future__ import unicode_literals
-
 import sys
 
 import vim
