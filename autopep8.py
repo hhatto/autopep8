@@ -482,6 +482,7 @@ class FixPEP8(object):
         self.options = options
         self.indent_word = _get_indentword(''.join(self.source))
         self.original_source = copy.copy(self.source)
+        self.logical_start = []
 
         # collect imports line
         self.imports = {}
@@ -544,6 +545,7 @@ class FixPEP8(object):
     def _fix_source(self, results):
         try:
             (logical_start, logical_end) = _find_logical(self.source)
+            self.logical_start = logical_start
             logical_support = True
         except (SyntaxError, tokenize.TokenError):  # pragma: no cover
             logical_support = False
@@ -1419,78 +1421,38 @@ class FixPEP8(object):
     def fix_w503(self, result):
         (line_index, _, target) = get_index_offset_contents(result,
                                                             self.source)
-        one_string_token = target.split()[0]
         try:
-            ts = generate_tokens(one_string_token)
+            (token_type, operator) = next(
+                tokenize.generate_tokens(iter([target.lstrip()]).__next__))[:2]
         except (SyntaxError, tokenize.TokenError):
             return
-        if not _is_binary_operator(ts[0][0], one_string_token):
+        if not _is_binary_operator(token_type, operator):
             return
-        # find comment
-        comment_index = 0
-        found_not_comment_only_line = False
-        comment_only_linenum = 0
-        for i in range(5):
-            # NOTE: try to parse code in 5 times
-            if (line_index - i) < 0:
-                break
-            from_index = line_index - i - 1
-            if from_index < 0 or len(self.source) <= from_index:
-                break
-            to_index = line_index + 1
-            strip_line = self.source[from_index].lstrip()
-            if (
-                not found_not_comment_only_line and
-                strip_line and strip_line[0] == '#'
-            ):
-                comment_only_linenum += 1
-                continue
-            found_not_comment_only_line = True
-            try:
-                ts = generate_tokens("".join(self.source[from_index:to_index]))
-            except (SyntaxError, tokenize.TokenError):
-                continue
-            newline_count = 0
-            newline_index = []
-            for index, t in enumerate(ts):
-                if t[0] in (tokenize.NEWLINE, tokenize.NL):
-                    newline_index.append(index)
-                    newline_count += 1
-            if newline_count > 2:
-                tts = ts[newline_index[-3]:]
-            else:
-                tts = ts
-            old = []
-            for t in tts:
-                if t[0] in (tokenize.NEWLINE, tokenize.NL):
-                    newline_count -= 1
-                if newline_count <= 1:
-                    break
-                if tokenize.COMMENT == t[0] and old and old[0] != tokenize.NL:
-                    comment_index = old[3][1]
-                    break
-                old = t
-            break
-        i = target.index(one_string_token)
-        fix_target_line = line_index - 1 - comment_only_linenum
-        self.source[line_index] = '{}{}'.format(
-            target[:i], target[i + len(one_string_token):].lstrip())
-        nl = find_newline(self.source[fix_target_line:line_index])
+        # Only comments and blank lines can stand between the operator and the
+        # code before it, so put the operator right after that code.
+        start_index = max((row for (row, _) in self.logical_start
+                           if row < line_index), default=0)
+        previous_lines = io.StringIO(
+            ''.join(self.source[start_index:line_index])).readlines()
+        code_end = None
+        try:
+            for t in tokenize.generate_tokens(iter(previous_lines).__next__):
+                if t[0] not in (tokenize.COMMENT, tokenize.NL):
+                    code_end = t[3]
+        except (SyntaxError, tokenize.TokenError):
+            # The brackets around the operator are not closed yet.
+            pass
+        if code_end is None:
+            return
+        (row, column) = code_end
+        fix_target_line = line_index - 1 - (len(previous_lines) - row)
         before_line = self.source[fix_target_line]
-        bl = before_line.index(nl)
-        if comment_index:
-            self.source[fix_target_line] = '{} {} {}'.format(
-                before_line[:comment_index], one_string_token,
-                before_line[comment_index + 1:])
-        else:
-            if before_line[:bl].endswith("#"):
-                # special case
-                # see: https://github.com/hhatto/autopep8/issues/503
-                self.source[fix_target_line] = '{}{} {}'.format(
-                    before_line[:bl-2], one_string_token, before_line[bl-2:])
-            else:
-                self.source[fix_target_line] = '{} {}{}'.format(
-                    before_line[:bl], one_string_token, before_line[bl:])
+        split_index = len(before_line) - len(previous_lines[row - 1]) + column
+        self.source[fix_target_line] = '{} {}{}'.format(
+            before_line[:split_index], operator, before_line[split_index:])
+        i = target.index(operator)
+        self.source[line_index] = '{}{}'.format(
+            target[:i], target[i + len(operator):].lstrip())
 
     def fix_w504(self, result):
         (line_index, _, target) = get_index_offset_contents(result,

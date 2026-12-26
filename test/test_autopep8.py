@@ -5085,6 +5085,70 @@ b = (1 +
         with autopep8_context(line, options=['--select=W503', '--ignore=E']) as result:
             self.assertEqual(fixed, result)
 
+    def test_w503_with_comment_and_line_comments(self):
+        line = """\
+if (a  # C1
+    # C2
+
+    # C3
+    # C4
+    # C5
+    # C6
+    and b  # C7
+    # C8
+    or c):
+    pass
+"""
+        fixed = """\
+if (a and  # C1
+    # C2
+
+    # C3
+    # C4
+    # C5
+    # C6
+    b or  # C7
+    # C8
+    c):
+    pass
+"""
+        with autopep8_context(line, options=['--select=W503']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_w503_with_comment_before_open_bracket(self):
+        line = """\
+x = (a  # comment
+     * (
+         b + c
+     ))
+"""
+        fixed = """\
+x = (a *  # comment
+     (
+         b + c
+     ))
+"""
+        with autopep8_context(line, options=['--select=W503']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_w503_with_hash_in_multiline_string(self):
+        line = 'x = ("""\n# not a comment"""  # comment\n     + y)\n'
+        fixed = 'x = ("""\n# not a comment""" +  # comment\n     y)\n'
+        with autopep8_context(line, options=['--select=W503']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_w503_without_space_after_operator(self):
+        line = 'x = (a\n     +b\n     -f(c, d))\ny = 1\n'
+        fixed = 'x = (a +\n     b -\n     f(c, d))\ny = 1\n'
+        with autopep8_context(line, options=['--select=W503']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_w503_with_e702(self):
+        line = 'x = 1; y = (a\n            + b)\n'
+        fixed = 'x = 1\ny = (a +\n            b)\n'
+        with autopep8_context(line, options=['--select=E702,W503']) as result:
+            self.assertEqual(fixed, result)
+
     def test_ignore_only_w503_with_select_w(self):
         line = """\
 a = (
