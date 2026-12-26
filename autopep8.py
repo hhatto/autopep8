@@ -1822,7 +1822,7 @@ def get_item(items, index, default=None):
 
 def reindent(source, indent_size, leave_tabs=False):
     """Reindent all lines."""
-    reindenter = Reindenter(source, leave_tabs)
+    reindenter = Reindenter(source, leave_tabs, tab_size=indent_size)
     return reindenter.run(indent_size)
 
 
@@ -3164,11 +3164,23 @@ class Reindenter(object):
 
     """
 
-    def __init__(self, input_text, leave_tabs=False):
+    def __init__(self, input_text, leave_tabs=False,
+                 tab_size=DEFAULT_INDENT_SIZE):
         sio = io.StringIO(input_text)
         source_lines = sio.readlines()
 
         self.string_content_line_numbers = multiline_string_lines(input_text)
+
+        # In a file indented with tabs, give a tab the width of one indent.
+        # Continuation lines then keep their position relative to the
+        # statement. If some lines are indented with spaces, only the standard
+        # width of 8 tells how deep the tabs are.
+        if any(
+            not re.fullmatch(r'(\t+ *)?', _get_indentation(line))
+            for line_number, line in enumerate(source_lines, start=1)
+            if line_number not in self.string_content_line_numbers
+        ):
+            tab_size = 8
 
         # File lines, rstripped & tab-expanded. Dummy at start is so
         # that we can use tokenize's 1-based line numbering easily.
@@ -3188,7 +3200,7 @@ class Reindenter(object):
                     )
                 else:
                     self.lines.append(
-                        _get_indentation(line).expandtabs() +
+                        _get_indentation(line).expandtabs(tab_size) +
                         _remove_leading_and_normalize(line, with_rstrip)
                     )
 
