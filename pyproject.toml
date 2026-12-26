@@ -49,3 +49,9 @@ version = {attr = "autopep8.__version__"}
 [build-system]
 requires = ["setuptools"]
 build-backend = "setuptools.build_meta"
+
+[dependency-groups]
+dev = [
+    "tox>=4.71.0",
+    "tox-uv>=1.40.1",
+]
