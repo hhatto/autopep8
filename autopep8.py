@@ -58,11 +58,6 @@ class documentation for more information.
 
 """
 
-from __future__ import absolute_import
-from __future__ import division
-from __future__ import print_function
-from __future__ import unicode_literals
-
 import argparse
 import codecs
 import collections
@@ -82,6 +77,7 @@ import sys
 import textwrap
 import token
 import tokenize
+import tomllib
 import warnings
 import ast
 from configparser import ConfigParser as SafeConfigParser, Error
@@ -89,7 +85,7 @@ from configparser import ConfigParser as SafeConfigParser, Error
 import pycodestyle
 
 
-__version__ = '2.3.2'
+__version__ = '2.4.0'
 
 
 CR = '\r'
@@ -98,7 +94,7 @@ CRLF = '\r\n'
 
 
 PYTHON_SHEBANG_REGEX = re.compile(r'^#!.*\bpython[23]?\b\s*$')
-LAMBDA_REGEX = re.compile(r'([\w.]+)\s=\slambda\s*([)(=\w,\s.]*):')
+LAMBDA_REGEX = re.compile(r'([\w.]+)\s=\slambda\s*([)(=\w,\s.]*):(?!=)')
 OPTIONAL_SPACE_OPERATOR_REGEX = re.compile(r'\*\*|//|<<|>>|[-+*/@%&|^]')
 COMPARE_NEGATIVE_REGEX = re.compile(r'\b(not)\s+([^][)(}{]+?)\s+(in|is)\s')
 COMPARE_NEGATIVE_REGEX_THROUGH = re.compile(r'\b(not\s+in|is\s+not)\s')
@@ -231,24 +227,22 @@ def extended_blank_lines(logical_line,
 
 
 def continued_indentation(logical_line, tokens, indent_level, hang_closing,
-                          indent_char, noqa):
+                          indent_char, noqa, indent_size):
     """Override pycodestyle's function to provide indentation information."""
     first_row = tokens[0][2][0]
     nrows = 1 + tokens[-1][2][0] - first_row
     if noqa or nrows == 1:
         return
 
-    # indent_next tells us whether the next block is indented. Assuming
-    # that it is indented by 4 spaces, then we should not allow 4-space
-    # indents on the final continuation line. In turn, some other
-    # indents are allowed to have an extra 4 spaces.
+    # indent_next tells us whether the next block is indented. Avoid using
+    # the same indentation on the final continuation line. In turn, some
+    # other indents are allowed to have an extra indentation level.
     indent_next = logical_line.endswith(':')
 
     row = depth = 0
     valid_hangs = (
-        (DEFAULT_INDENT_SIZE,)
-        if indent_char != '\t' else (DEFAULT_INDENT_SIZE,
-                                     2 * DEFAULT_INDENT_SIZE)
+        (indent_size,)
+        if indent_char != '\t' else (indent_size, 2 * indent_size)
     )
 
     # Remember how many brackets were opened on each line.
@@ -316,7 +310,7 @@ def continued_indentation(logical_line, tokens, indent_level, hang_closing,
                     yield (start, 'E128 {}'.format(indent[depth]))
             elif (hanging_indent or
                   (indent_next and
-                   rel_indent[row] == 2 * DEFAULT_INDENT_SIZE)):
+                   rel_indent[row] == 2 * indent_size)):
                 # Hanging indent is verified.
                 if close_bracket and not hang_closing:
                     yield (start, 'E123 {}'.format(indent_level +
@@ -330,7 +324,7 @@ def continued_indentation(logical_line, tokens, indent_level, hang_closing,
                 pass
             else:
                 one_indented = (indent_level + rel_indent[open_row] +
-                                DEFAULT_INDENT_SIZE)
+                                indent_size)
                 # Indent is broken.
                 if hang <= 0:
                     error = ('E122', one_indented)
@@ -338,7 +332,7 @@ def continued_indentation(logical_line, tokens, indent_level, hang_closing,
                     error = ('E127', indent[depth])
                 elif not close_bracket and hangs[depth]:
                     error = ('E131', one_indented)
-                elif hang > DEFAULT_INDENT_SIZE:
+                elif hang > indent_size:
                     error = ('E126', one_indented)
                 else:
                     hangs[depth] = hang
@@ -356,6 +350,8 @@ def continued_indentation(logical_line, tokens, indent_level, hang_closing,
             indent_chances[start[1]] = True
         # Deal with implicit string concatenation.
         elif (token_type in (tokenize.STRING, tokenize.COMMENT) or
+              (IS_SUPPORT_TOKEN_FSTRING and
+               token_type == tokenize.FSTRING_START) or
               text in ('u', 'ur', 'b', 'br')):
             indent_chances[start[1]] = str
         # Special case for the "if" statement because len("if (") is equal to
@@ -411,10 +407,10 @@ def continued_indentation(logical_line, tokens, indent_level, hang_closing,
     if (
         indent_next and
         not last_line_begins_with_multiline and
-        pycodestyle.expand_indent(line) == indent_level + DEFAULT_INDENT_SIZE
+        pycodestyle.expand_indent(line) == indent_level + indent_size
     ):
-        pos = (start[0], indent[0] + 4)
-        desired_indent = indent_level + 2 * DEFAULT_INDENT_SIZE
+        pos = (start[0], indent[0] + indent_size)
+        desired_indent = indent_level + 2 * indent_size
         if visual_indent:
             yield (pos, 'E129 {}'.format(desired_indent))
         else:
@@ -620,6 +616,7 @@ class FixPEP8(object):
             'select': self.options.select,
             'max_line_length': self.options.max_line_length,
             'hang_closing': self.options.hang_closing,
+            'indent_size': self.options.indent_size,
         }
         results = _execute_pep8(pep8_options, self.source)
 
@@ -750,6 +747,9 @@ class FixPEP8(object):
         line_index = result['line'] - 1
         target = self.source[line_index]
         offset = result['column'] - 1
+
+        if joins_fstring_braces(self.source, line_index, offset):
+            return []
 
         fixed = fix_whitespace(target,
                                offset=offset,
@@ -1384,6 +1384,10 @@ class FixPEP8(object):
                                                             self.source)
         match = LAMBDA_REGEX.search(target)
         if match:
+            # A default value that is a lambda has a colon of its own, so the
+            # first colon does not end the parameters.
+            if re.search(r'\blambda\b', match.group(2)):
+                return []
             end = match.end()
             self.source[line_index] = '{}def {}({}): return {}'.format(
                 target[:match.start(0)], match.group(1), match.group(2),
@@ -1566,8 +1570,16 @@ def get_module_imports_on_top_of_file(source, import_line_index):
         return line and (line[0] == '"' or line[0] == "'")
 
     def is_future_import(line):
-        nodes = ast.parse(line)
-        for n in nodes.body:
+        """Return whether the statement is a "__future__" import.
+
+        None is returned when the line holds no statement at all, such as a
+        comment or a blank line.
+
+        """
+        nodes = ast.parse(line).body
+        if not nodes:
+            return None
+        for n in nodes:
             if isinstance(n, ast.ImportFrom) and n.module == '__future__':
                 return True
         return False
@@ -1575,15 +1587,24 @@ def get_module_imports_on_top_of_file(source, import_line_index):
     def has_future_import(source):
         offset = 0
         line = ''
+        found = False
+        found_offset = 0
         for _, next_line in source:
             for line_part in next_line.strip().splitlines(True):
                 line = line + line_part
                 try:
-                    return is_future_import(line), offset
+                    is_future = is_future_import(line)
                 except SyntaxError:
                     continue
+                line = ''
+                if is_future is False:
+                    return found, found_offset
+                if is_future:
+                    found = True
+                    found_offset = offset
+                break
             offset += 1
-        return False, offset
+        return found, found_offset
 
     allowed_try_keywords = ('try', 'except', 'else', 'finally')
     in_docstring = False
@@ -2008,7 +2029,7 @@ def _shorten_line(tokens, source, indentation, indent_word,
             not is_probably_part_of_multiline(previous_line) and
             not is_probably_part_of_multiline(source) and
             not source[start_offset + 1:].strip().lower().startswith(
-                ('noqa', 'pragma:', 'pylint:'))
+                ('noqa', 'pragma:', 'pylint:', 'type:'))
         ):
             # Move inline comments to previous line.
             first = source[:start_offset]
@@ -3060,6 +3081,45 @@ def fix_whitespace(line, offset, replacement):
         return line
 
     return left + replacement + right
+
+
+def joins_fstring_braces(source, line_index, offset):
+    """Return True if removing the whitespace at offset joins two braces of
+    an f-string or t-string replacement field.
+
+    In an f-string, "{ {" and "} }" are the braces of a replacement field that
+    holds a dict or a set, but "{{" and "}}" are escaped braces.
+    """
+    line = source[line_index]
+    left = line[:offset].rstrip('\n\r \t\\')
+    right = line[offset:].lstrip('\n\r \t\\')
+    if left[-1:] + right[:1] not in ('{{', '}}'):
+        return False
+
+    # Python 3.11 and older have no tokens for the parts of f-strings.
+    start_types = {getattr(tokenize, name, None)
+                   for name in ('FSTRING_START', 'TSTRING_START')}
+    end_types = {getattr(tokenize, name, None)
+                 for name in ('FSTRING_END', 'TSTRING_END')}
+
+    # A fix can split a line or add blank lines in front of it within one
+    # element of source, so find the brace's row and column in the text.
+    text = ''.join(source)
+    position = len(''.join(source[:line_index])) + len(left) - 1
+    brace = (text.count('\n', 0, position) + 1,
+             position - text.rfind('\n', 0, position) - 1)
+    depth = 0
+    try:
+        for token_type, _, start, _, _ in generate_tokens(text):
+            if start >= brace:
+                break
+            if token_type in start_types:
+                depth += 1
+            elif token_type in end_types:
+                depth -= 1
+    except (SyntaxError, tokenize.TokenError):
+        return False
+    return depth > 0
 
 
 def _execute_pep8(pep8_options, source):
@@ -4172,11 +4232,6 @@ def read_config(args, parser):
 
 def read_pyproject_toml(args, parser):
     """Read pyproject.toml and load configuration."""
-    if sys.version_info >= (3, 11):
-        import tomllib
-    else:
-        import tomli as tomllib
-
     config = None
 
     if not args.ignore_local_config:
