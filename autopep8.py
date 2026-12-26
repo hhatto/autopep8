@@ -1300,9 +1300,12 @@ class FixPEP8(object):
 
     def fix_e721(self, result):
         """fix comparison type"""
-        (line_index, _, target) = get_index_offset_contents(result,
-                                                            self.source)
-        match = COMPARE_TYPE_REGEX.search(target)
+        (line_index, offset, target) = get_index_offset_contents(result,
+                                                                 self.source)
+        # start at the column pycodestyle reported, so that text which only
+        # looks like a type comparison, for example inside a string literal
+        # earlier on the same physical line, is not rewritten instead
+        match = COMPARE_TYPE_REGEX.search(target, offset)
         if match:
             # NOTE: match objects
             #  * type(a) == type(b)  -> (None, None, 'a', '==')
@@ -1327,7 +1330,7 @@ class FixPEP8(object):
             if is_not_condition:
                 isinstance_stmt = " not isinstance"
 
-            _type_comp = f"{_target_obj}, {target[:start]}"
+            _type_comp = None
             indent_match = re.match(r'^\s+', target)
             indent = ""
             if indent_match:
@@ -1335,33 +1338,40 @@ class FixPEP8(object):
 
             _prefix_tmp = target[:start].split()
             if len(_prefix_tmp) >= 1:
-                _type_comp = f"{_target_obj}, {target[:start]}"
+                # keep the text before the comparison verbatim; re-joining the
+                # whitespace-split tokens collapses runs of spaces that belong
+                # to a string literal
+                _prefix = target[len(indent):start].rstrip()
                 if first_match_type_obj is not None:
-                    _prefix = " ".join(_prefix_tmp[:-1])
                     _type_comp = f"{_target_obj}, {_prefix_tmp[-1]}"
-                else:
-                    _prefix = " ".join(_prefix_tmp)
+                    _prefix = _prefix[:len(_prefix) -
+                                      len(_prefix_tmp[-1])].rstrip()
 
-            _suffix_tmp = target[end:]
-            _suffix_type_match = TYPE_REGEX.search(_suffix_tmp)
-            if _suffix_type_match:
-                if len(_suffix_tmp.split()) >= 1:
-                    type_match_end = _suffix_type_match.end()
-                    _suffix = _suffix_tmp[type_match_end:]
-                cmp_b = _suffix_type_match.groups()[0]
-                _type_comp = f"{_target_obj}, {cmp_b}"
-            else:
-                _else_suffix_match = re.match(
-                    r"^\s*([^\s:]+)(.*)$",
-                    _suffix_tmp,
-                )
-                if _else_suffix_match:
-                    _else_suffix = _else_suffix_match.group(1)
-                    _else_suffix_other = _else_suffix_match.group(2)
-                    _type_comp = f"{_target_obj}, {_else_suffix}"
-                    _else_suffix_end = _suffix_tmp[_else_suffix_match.end():]
-                    _suffix = f"{_else_suffix_other}{_else_suffix_end}"
-                # `else` route is not care
+            if first_match_type_obj is None:
+                # `type(x) == Y`: the right-hand operand still has to be read
+                # from the rest of the physical line
+                _suffix_tmp = target[end:]
+                _suffix_type_match = TYPE_REGEX.search(_suffix_tmp)
+                # only a type() directly after the operator is that operand,
+                # a later one belongs to a comment or a string literal
+                if (_suffix_type_match and
+                        not _suffix_tmp[:_suffix_type_match.start()].strip()):
+                    if len(_suffix_tmp.split()) >= 1:
+                        type_match_end = _suffix_type_match.end()
+                        _suffix = _suffix_tmp[type_match_end:]
+                    cmp_b = _suffix_type_match.groups()[0]
+                    _type_comp = f"{_target_obj}, {cmp_b}"
+                else:
+                    _else_suffix, _else_suffix_other = _split_operand(
+                        _suffix_tmp)
+                    if _else_suffix:
+                        _type_comp = f"{_target_obj}, {_else_suffix}"
+                        _suffix = _else_suffix_other
+
+            if _type_comp is None:
+                # the other operand is not on this physical line, so there is
+                # no safe textual rewrite; leave the line for the reader
+                return []
 
             fix_line = (
                 f"{indent}{_prefix}{isinstance_stmt}({_type_comp}){_suffix}"
@@ -1659,6 +1669,43 @@ def get_module_imports_on_top_of_file(source, import_line_index):
         else:
             return cnt
     return 0
+
+
+def _split_operand(text):
+    """Return (operand, remainder) for the operand at the start of "text".
+
+    "text" is what follows a comparison operator on a physical line. The
+    operand ends at the first delimiter that is not inside a bracket or a
+    string literal, so `"a b"`, `b.c` and `d[0]` stay whole and a trailing
+    `)`, `]` or `,` is left in the remainder.
+
+    """
+    i = 0
+    while i < len(text) and text[i].isspace():
+        i += 1
+    start = i
+    depth = 0
+    quote = ''
+    while i < len(text):
+        char = text[i]
+        if quote:
+            if char == '\\':
+                i += 2
+                continue
+            if char == quote:
+                quote = ''
+        elif char in '\'"':
+            quote = char
+        elif char in '([{':
+            depth += 1
+        elif char in ')]}':
+            if not depth:
+                break
+            depth -= 1
+        elif not depth and (char.isspace() or char in ',:;#\\'):
+            break
+        i += 1
+    return text[start:i], text[i:]
 
 
 def get_index_offset_contents(result, source):

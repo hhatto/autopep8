@@ -4776,6 +4776,59 @@ if role not in ("domaincontroller_master",
         with autopep8_context(line, options=['--aggressive']) as result:
             self.assertEqual(fixed, result)
 
+    def test_e721_with_trailing_comment(self):
+        line = "if type(a) == b:  # type(c)\n    pass\n"
+        fixed = "if isinstance(a, b):  # type(c)\n    pass\n"
+        with autopep8_context(line, options=['--aggressive']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_e721_with_type_comparison_in_string(self):
+        line = 'if "type(a) == type(b)" and type(c) == type(d):\n    pass\n'
+        fixed = ('if "type(a) == type(b)" and isinstance(c, type(d)):\n'
+                 '    pass\n')
+        with autopep8_context(line, options=['--aggressive']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_e721_in_call_argument(self):
+        line = 'check("a == type(b)", type(c) == type(d))\n'
+        fixed = 'check("a == type(b)", isinstance(c, type(d)))\n'
+        with autopep8_context(line, options=['--aggressive']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_e721_with_quoted_operand(self):
+        line = 'if type(a) == "b c":\n    pass\n'
+        fixed = 'if isinstance(a, "b c"):\n    pass\n'
+        with autopep8_context(line, options=['--aggressive']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_e721_in_comprehension(self):
+        line = "x = [i for i in y if type(a) == b]\n"
+        fixed = "x = [i for i in y if isinstance(a, b)]\n"
+        with autopep8_context(line, options=['--aggressive']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_e721_in_assert_with_message(self):
+        line = 'assert type(a) == b, "message"\n'
+        fixed = 'assert isinstance(a, b), "message"\n'
+        with autopep8_context(line, options=['--aggressive']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_e721_with_str_and_type_in_string(self):
+        line = 'if str == type("") and "type(c)":\n    pass\n'
+        fixed = 'if isinstance("", str) and "type(c)":\n    pass\n'
+        with autopep8_context(line, options=['--aggressive']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_e721_over_two_lines_is_left_alone(self):
+        line = "if (type(a) ==\n        type(b)):\n    pass\n"
+        with autopep8_context(line, options=['--aggressive']) as result:
+            self.assertEqual(line, result)
+
+    def test_e721_with_line_continuation_is_left_alone(self):
+        line = "if type(a) == \\\n        type(b):\n    pass\n"
+        with autopep8_context(line, options=['--aggressive']) as result:
+            self.assertEqual(line, result)
+
     def test_e722(self):
         line = "try:\n    print(a)\nexcept:\n    pass\n"
         fixed = "try:\n    print(a)\nexcept BaseException:\n    pass\n"
