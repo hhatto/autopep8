@@ -23,7 +23,7 @@ jobs:
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip build
-        pip install setuptools wheel twine
+        pip install setuptools wheel
     - name: Build
       run: |
         python -m build
