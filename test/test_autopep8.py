@@ -2190,6 +2190,26 @@ class Foo(object):
         with autopep8_context(line, options=['--select=E22']) as result:
             self.assertEqual(fixed, result)
 
+    def test_e226_to_e228_without_e225(self):
+        line = 'a*b\na+b*c//d-e\n(a*b +\n c*d)\na|b>>c\na%b\n'
+        for options, fixed in (
+            (['--select=E226'],
+             'a * b\na + b * c // d - e\n(a * b +\n c * d)\na|b>>c\na%b\n'),
+            (['--select=E227'],
+             'a*b\na+b*c//d-e\n(a*b +\n c*d)\na | b >> c\na%b\n'),
+            (['--select=E228'],
+             'a*b\na+b*c//d-e\n(a*b +\n c*d)\na|b>>c\na % b\n'),
+        ):
+            with self.subTest(options=options):
+                with autopep8_context(line, options=options) as result:
+                    self.assertEqual(fixed, result)
+
+    def test_e226_leaves_e225_alone(self):
+        line = 'x = a*b if c ==d else e\n'
+        fixed = 'x = a * b if c ==d else e\n'
+        with autopep8_context(line, options=['--select=E226']) as result:
+            self.assertEqual(fixed, result)
+
     def test_e231(self):
         line = '[1,2,3]\n'
         fixed = '[1, 2, 3]\n'

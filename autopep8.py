@@ -95,6 +95,7 @@ CRLF = '\r\n'
 
 PYTHON_SHEBANG_REGEX = re.compile(r'^#!.*\bpython[23]?\b\s*$')
 LAMBDA_REGEX = re.compile(r'([\w.]+)\s=\slambda\s*([)(=\w,\s.]*):(?!=)')
+OPTIONAL_SPACE_OPERATOR_REGEX = re.compile(r'\*\*|//|<<|>>|[-+*/@%&|^]')
 COMPARE_NEGATIVE_REGEX = re.compile(r'\b(not)\s+([^][)(}{]+?)\s+(in|is)\s')
 COMPARE_NEGATIVE_REGEX_THROUGH = re.compile(r'\b(not\s+in|is\s+not)\s')
 BARE_EXCEPT_REGEX = re.compile(r'except\s*:')
@@ -767,7 +768,8 @@ class FixPEP8(object):
         """Fix missing whitespace around operator."""
         target = self.source[result['line'] - 1]
         offset = result['column'] - 1
-        fixed = target[:offset] + ' ' + target[offset:]
+        error_code = result.get('id', 0)
+        fixed = _add_operator_space(target, offset, error_code)
 
         # Only proceed if non-whitespace characters match.
         # And make sure we don't break the indentation.
@@ -776,7 +778,6 @@ class FixPEP8(object):
             _get_indentation(fixed) == _get_indentation(target)
         ):
             self.source[result['line'] - 1] = fixed
-            error_code = result.get('id', 0)
             try:
                 ts = generate_tokens(fixed)
             except (SyntaxError, tokenize.TokenError):
@@ -794,8 +795,7 @@ class FixPEP8(object):
             for e in reversed(errors):
                 if error_code != e[1].split()[0]:
                     continue
-                offset = e[0][1]
-                fixed = fixed[:offset] + ' ' + fixed[offset:]
+                fixed = _add_operator_space(fixed, e[0][1], error_code)
             self.source[result['line'] - 1] = fixed
         else:
             return []
@@ -1881,6 +1881,21 @@ def _get_indentword(source):
     except (SyntaxError, tokenize.TokenError):
         pass
     return indent_word
+
+
+def _add_operator_space(line, offset, error_code):
+    """Return line with the space that error_code reports missing at offset.
+
+    E226, E227 and E228 mean that both sides lack a space. The one after the
+    operator would be reported as E225, which may not be selected.
+
+    """
+    if error_code in ('E226', 'E227', 'E228'):
+        operator = OPTIONAL_SPACE_OPERATOR_REGEX.match(line, offset)
+        if operator:
+            end = operator.end()
+            line = line[:end] + ' ' + line[end:]
+    return line[:offset] + ' ' + line[offset:]
 
 
 def _get_indentation(line):
