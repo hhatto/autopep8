@@ -18,6 +18,7 @@ from tempfile import mkstemp, mkdtemp
 import tokenize
 import unittest
 import warnings
+from unittest.mock import patch
 
 from io import StringIO
 
@@ -6490,6 +6491,45 @@ aggressive=1
 
 
 class ConfigurationFileTests(unittest.TestCase):
+
+    def test_pyproject_ignores_non_table_autopep8(self):
+        with temporary_project_directory() as dirname:
+            for value in ['"global-config"', '["global-config"]']:
+                with self.subTest(value=value):
+                    with open(os.path.join(dirname, 'pyproject.toml'), 'w') as fp:
+                        fp.write('[tool]\nautopep8 = {}\n'.format(value))
+                    options = autopep8.parse_args(
+                        [os.path.join(dirname, 'foo.py'),
+                         '--global-config=' + os.devnull], apply_config=True)
+                    self.assertEqual(options.aggressive, 0)
+
+    def test_pyproject_can_disable_global_config(self):
+        with temporary_project_directory() as dirname:
+            with open(os.path.join(dirname, 'pyproject.toml'), 'w') as fp:
+                fp.write('[tool.autopep8]\nglobal-config = ""\n')
+            global_filename = os.path.join(dirname, 'global-config')
+            with open(global_filename, 'w') as fp:
+                fp.write('[pycodestyle]\nignore = E225\naggressive = 2\n')
+            filename = os.path.join(dirname, 'foo.py')
+            with patch.object(autopep8, 'DEFAULT_CONFIG', global_filename):
+                options = autopep8.parse_args([filename], apply_config=True)
+                self.assertEqual(options.global_config, '')
+                self.assertEqual(options.aggressive, 0)
+                self.assertNotIn('E225', options.ignore)
+                self.assertEqual(autopep8.fix_code('x=1\n', options=options),
+                                 'x = 1\n')
+
+                options = autopep8.parse_args(
+                    [filename, '--global-config=' + global_filename],
+                    apply_config=True)
+                self.assertEqual(options.global_config, global_filename)
+                self.assertEqual(options.aggressive, 2)
+                self.assertIn('E225', options.ignore)
+
+                options = autopep8.parse_args(
+                    [filename, '--ignore-local-config'], apply_config=True)
+                self.assertEqual(options.aggressive, 2)
+
 
     def test_pyproject_toml_overrides_global_config(self):
         line = "x=1  \n"
