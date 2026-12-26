@@ -1876,6 +1876,52 @@ while True:
         with autopep8_context(line, options=['--aggressive', '--ignore=W191']) as result:
             self.assertEqual(line, result)
 
+    def test_w191_with_nested_continuation_lines(self):
+        line = """\
+def foo():
+\tresult = {
+\t\t"type": "object",
+\t\t"properties": {
+\t\t\t"_links": {
+\t\t\t\t"$ref": "a",
+\t\t\t},
+\t\t\t# A comment.
+\t\t\t"_embedded": {
+\t\t\t\t"$ref": "b",
+\t\t\t},
+\t\t},
+\t}
+\treturn result
+"""
+        for indent_size in (1, 2, 3, 4):
+            fixed = line.replace('\t', ' ' * indent_size)
+            for select in ([], ['--select=E1,W191']):
+                with self.subTest(indent_size=indent_size, select=select):
+                    with autopep8_context(
+                            line,
+                            options=['--indent-size=' + str(indent_size)] +
+                            select
+                    ) as result:
+                        self.assertEqual(fixed, result)
+
+    def test_w191_with_tabs_after_spaces(self):
+        # A tab is 8 columns wide if other lines are indented with spaces.
+        line = """\
+while True:
+    if True:
+\tx = [
+\t    1,
+\t]
+"""
+        fixed = """\
+while True:
+    if True:
+        x = [
+            1,
+        ]
+"""
+        with autopep8_context(line) as result:
+            self.assertEqual(fixed, result)
 
     def test_e131_with_select_option(self):
         line = 'd = f(\n    a="hello"\n        "world",\n    b=1)\n'
