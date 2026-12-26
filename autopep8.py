@@ -1996,10 +1996,10 @@ def _shorten_line(tokens, source, indentation, indent_word,
 
     """
     in_string = False
-    for (token_type,
-         token_string,
-         start_offset,
-         end_offset) in token_offsets(tokens):
+    for (index, (token_type,
+                 token_string,
+                 start_offset,
+                 end_offset)) in enumerate(token_offsets(tokens)):
 
         if IS_SUPPORT_TOKEN_FSTRING:
             if token_type == tokenize.FSTRING_START:
@@ -2025,6 +2025,10 @@ def _shorten_line(tokens, source, indentation, indent_word,
             # Don't break on '=' after keyword as this violates PEP 8.
 
             assert token_type != token.INDENT
+
+            # Don't separate a unary operator from its operand.
+            if _is_unary_operator(tokens, index):
+                continue
 
             first = source[:end_offset]
 
@@ -2061,6 +2065,26 @@ def _shorten_line(tokens, source, indentation, indent_word,
             if check_syntax(normalize_multiline(fixed)
                             if aggressive else fixed):
                 yield indentation + fixed
+
+
+def _is_unary_operator(tokens, index):
+    """Return True if the token at index is a unary '+', '-' or '~'."""
+    if tokens[index][1] not in ('+', '-', '~'):
+        return False
+
+    previous_token = get_item(tokens, index - 1)
+    if previous_token is None:
+        return True
+
+    (previous_type, previous_string) = previous_token[:2]
+    if previous_type == tokenize.OP:
+        return previous_string not in (')', ']', '}')
+    if previous_type == tokenize.NAME:
+        return (
+            keyword.iskeyword(previous_string) and
+            previous_string not in ('True', 'False', 'None')
+        )
+    return False
 
 
 def _is_binary_operator(token_type, text):
@@ -2945,6 +2969,10 @@ def _shorten_line_at_tokens(tokens, source, indentation, indent_word,
         assert token_type != token.INDENT
 
         if token_string in key_token_strings:
+            # Do not separate a unary operator from its operand.
+            if _is_unary_operator(tokens, index):
+                continue
+
             # Do not break in containers with zero or one items.
             unwanted_next_token = {
                 '(': ')',
