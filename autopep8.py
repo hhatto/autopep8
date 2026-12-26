@@ -2893,6 +2893,21 @@ def _tokens_have_balanced_brackets(tokens):
     return depth == 0
 
 
+def _has_same_tokens(source, tokens):
+    """Return True if the source has the given tokens, ignoring line breaks.
+
+    The text of an f-string is made of tokens in Python 3.12 and later, so
+    reflowing them can change the string.
+
+    """
+    def without_line_breaks(tokens):
+        return [t[:2] for t in tokens
+                if t[0] not in pycodestyle.SKIP_TOKENS]
+
+    return (without_line_breaks(generate_tokens(source)) ==
+            without_line_breaks(tokens))
+
+
 def _shorten_line_at_tokens_new(tokens, source, indentation,
                                 max_line_length):
     """Shorten the line taking its length into account.
@@ -2911,19 +2926,28 @@ def _shorten_line_at_tokens_new(tokens, source, indentation,
         # depth negative and crash, so leave the line unchanged.
         return
 
-    parsed_tokens = _parse_tokens(tokens)
+    # A nested field at the end of a format spec, as in f'{x:{width}}', is
+    # followed by an empty text token. There is nothing in it to reflow.
+    parsed_tokens = _parse_tokens(
+        [t for t in tokens if t[1] or t[0] == tokenize.NEWLINE])
 
     if parsed_tokens:
         # Perform two reflows. The first one starts on the same line as the
         # prefix. The second starts on the line after the prefix.
         fixed = _reflow_lines(parsed_tokens, indentation, max_line_length,
                               start_on_prefix_line=True)
-        if fixed and check_syntax(normalize_multiline(fixed.lstrip())):
+        if (
+            fixed and check_syntax(normalize_multiline(fixed.lstrip())) and
+            _has_same_tokens(fixed.lstrip(), tokens)
+        ):
             yield fixed
 
         fixed = _reflow_lines(parsed_tokens, indentation, max_line_length,
                               start_on_prefix_line=False)
-        if fixed and check_syntax(normalize_multiline(fixed.lstrip())):
+        if (
+            fixed and check_syntax(normalize_multiline(fixed.lstrip())) and
+            _has_same_tokens(fixed.lstrip(), tokens)
+        ):
             yield fixed
 
 
