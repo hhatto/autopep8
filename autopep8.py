@@ -4240,6 +4240,7 @@ def supported_fixes():
 
     """
     yield ('E101', docstring_summary(reindent.__doc__))
+    yield ('E111', 'Fix indentation to be a multiple of the indent size.')
 
     instance = FixPEP8(filename=None, options=None, contents='')
     for attribute in dir(instance):
