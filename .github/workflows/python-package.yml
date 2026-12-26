@@ -17,7 +17,7 @@ jobs:
       contents: read
     strategy:
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14", "pypy3.11"]
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15", "pypy3.12"]
 
     steps:
     - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -38,7 +38,7 @@ jobs:
         flake8 autopep8.py
         pycodestyle autopep8.py
     - name: doctest for readme
-      if: matrix.python-version == 3.13
+      if: matrix.python-version == 3.15
       run: |
         python -m doctest -v README.rst
     - name: Test with pytest
@@ -52,7 +52,7 @@ jobs:
         python test/test_suite.py
     - name: Upload coverage to Codecov
       uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7.0.0
-      if: matrix.python-version == 3.13 && success()
+      if: matrix.python-version == 3.15 && success()
       with:
         fail_ci_if_error: true
         flags: ${{ matrix.python-version }}

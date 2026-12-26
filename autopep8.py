@@ -82,6 +82,7 @@ import sys
 import textwrap
 import token
 import tokenize
+import tomllib
 import warnings
 import ast
 from configparser import ConfigParser as SafeConfigParser, Error
@@ -4221,11 +4222,6 @@ def read_config(args, parser):
 
 def read_pyproject_toml(args, parser):
     """Read pyproject.toml and load configuration."""
-    if sys.version_info >= (3, 11):
-        import tomllib
-    else:
-        import tomli as tomllib
-
     config = None
 
     if not args.ignore_local_config:
