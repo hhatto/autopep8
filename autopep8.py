@@ -96,6 +96,13 @@ CRLF = '\r\n'
 PYTHON_SHEBANG_REGEX = re.compile(r'^#!.*\bpython[23]?\b\s*$')
 LAMBDA_REGEX = re.compile(r'([\w.]+)\s=\slambda\s*([)(=\w,\s.]*):(?!=)')
 BARE_EXCEPT_REGEX = re.compile(r'except\s*:')
+COMPARE_CHAIN_LEFT_REGEX = re.compile(
+    r'(?:==|!=|<=|>=|<|>|\bis\s+not\b|\bis\b|\bnot\s+in\b|\bin\b)'
+    r'\s*[\w.\'"\[\]()]*\s*$'
+)
+COMPARE_CHAIN_RIGHT_REGEX = re.compile(
+    r'^\s*(?:==|!=|<=|>=|<|>|\bis\b|\bnot\s+in\b|\bin\b)'
+)
 STARTSWITH_DEF_REGEX = re.compile(r'^(async\s+def|def)\s.*\):')
 DOCSTRING_START_REGEX = re.compile(r'^u?r?(?P<kind>["\']{3})')
 ENABLE_REGEX = re.compile(r'# *(fmt|autopep8): *on')
@@ -1216,6 +1223,12 @@ class FixPEP8(object):
             center = target[offset:right_offset]
             right = target[right_offset:].lstrip()
 
+            # Dropping the operand is only correct for a comparison with two
+            # operands, so leave the line alone when the other operand is not
+            # on it or when another comparison sits right next to this one.
+            if not left or COMPARE_CHAIN_LEFT_REGEX.search(left):
+                return []
+
             # Handle simple cases only.
             new_right = None
             if center.strip() == '==':
@@ -1226,6 +1239,9 @@ class FixPEP8(object):
                     new_right = re.sub(r'\bFalse\b *', '', right, count=1)
 
             if new_right is None:
+                return []
+
+            if COMPARE_CHAIN_RIGHT_REGEX.match(new_right):
                 return []
 
             if new_right[0].isalnum():
