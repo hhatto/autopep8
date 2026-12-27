@@ -6217,6 +6217,23 @@ for i in range(3):
         finally:
             shutil.rmtree(temp_directory)
 
+    def test_stub_files_keep_blank_lines(self):
+        original = ('import os\n\n'
+                    'class A:\n    x: int=...\n\n'
+                    'def f() -> None:\n    ...\n'
+                    'class B:\n    ...\n')
+        expected = original.replace('x: int=...', 'x: int = ...')
+        with temporary_file_context(original, suffix='.pyi') as filename:
+            p = Popen(list(AUTOPEP8_CMD_TUPLE) + [filename], stdout=PIPE)
+            stdout = p.communicate()[0].decode('utf-8')
+            self.assertEqual(0, p.returncode)
+            self.assertEqual(expected, '\n'.join(stdout.splitlines()) + '\n')
+
+            p = Popen(list(AUTOPEP8_CMD_TUPLE) + [filename, '--select=E302'],
+                      stdout=PIPE)
+            stdout = p.communicate()[0].decode('utf-8')
+            self.assertIn('\n\n\nclass A:', '\n'.join(stdout.splitlines()))
+
     def test_recursive_should_not_crash_on_unicode_filename(self):
         temp_directory = mkdtemp(dir='.')
         try:
