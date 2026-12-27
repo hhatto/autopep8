@@ -771,6 +771,13 @@ print('python')
         pep8_result = {'id': 'foobar'}
         self.assertGreater(autopep8._priority_key(pep8_result), 1)
 
+    def test_is_unary_operator(self):
+        tokens = list(
+            tokenize.generate_tokens(StringIO('-x - (-y)\n').readline))
+        self.assertTrue(autopep8._is_unary_operator(tokens, 0))
+        self.assertFalse(autopep8._is_unary_operator(tokens, 2))
+        self.assertTrue(autopep8._is_unary_operator(tokens, 4))
+
     def test_decode_filename(self):
         self.assertEqual('foo.py', autopep8.decode_filename(b'foo.py'))
 
@@ -4017,6 +4024,28 @@ def foo(sldfkjlsdfsdf, kksdfsdfsf, sdfsdfsdf, sdfsdfkdk, szdfsdfsdf,
     pass
 """
         with autopep8_context(line, options=['--aggressive']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_e501_aggressive_does_not_split_unary_minus(self):
+        line = """\
+very_long_variable_name = [1231980429, -23183829038120, -32189308390, -1382928391083290, 18239018391203892, -78129380391839201, 714128390283, -23138290831]
+"""
+        fixed = """\
+very_long_variable_name = [1231980429, -23183829038120, -32189308390, -1382928391083290,
+                           18239018391203892, -78129380391839201, 714128390283, -23138290831]
+"""
+        with autopep8_context(line, options=['--aggressive']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_e501_does_not_split_unary_minus(self):
+        line = """\
+very_long_variable_name = [1231980429, -23183829038120, -32189308390, -1382928391083290, 18239018391203892, -78129380391839201, 714128390283, -23138290831]
+"""
+        fixed = """\
+very_long_variable_name = [1231980429, -23183829038120, -32189308390, -1382928391083290,
+                           18239018391203892, -78129380391839201, 714128390283, -23138290831]
+"""
+        with autopep8_context(line) as result:
             self.assertEqual(fixed, result)
 
     def test_e501_aggressive_with_async_def(self):
