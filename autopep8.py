@@ -58,11 +58,6 @@ class documentation for more information.
 
 """
 
-from __future__ import absolute_import
-from __future__ import division
-from __future__ import print_function
-from __future__ import unicode_literals
-
 import argparse
 import codecs
 import collections
@@ -82,6 +77,7 @@ import sys
 import textwrap
 import token
 import tokenize
+import tomllib
 import warnings
 import ast
 from configparser import ConfigParser as SafeConfigParser, Error
@@ -89,7 +85,7 @@ from configparser import ConfigParser as SafeConfigParser, Error
 import pycodestyle
 
 
-__version__ = '2.3.2'
+__version__ = '2.4.0'
 
 
 CR = '\r'
@@ -98,9 +94,7 @@ CRLF = '\r\n'
 
 
 PYTHON_SHEBANG_REGEX = re.compile(r'^#!.*\bpython[23]?\b\s*$')
-LAMBDA_REGEX = re.compile(r'([\w.]+)\s=\slambda\s*([)(=\w,\s.]*):')
-COMPARE_NEGATIVE_REGEX = re.compile(r'\b(not)\s+([^][)(}{]+?)\s+(in|is)\s')
-COMPARE_NEGATIVE_REGEX_THROUGH = re.compile(r'\b(not\s+in|is\s+not)\s')
+LAMBDA_REGEX = re.compile(r'([\w.]+)\s=\slambda\s*([)(=\w,\s.]*):(?!=)')
 BARE_EXCEPT_REGEX = re.compile(r'except\s*:')
 STARTSWITH_DEF_REGEX = re.compile(r'^(async\s+def|def)\s.*\):')
 DOCSTRING_START_REGEX = re.compile(r'^u?r?(?P<kind>["\']{3})')
@@ -230,24 +224,22 @@ def extended_blank_lines(logical_line,
 
 
 def continued_indentation(logical_line, tokens, indent_level, hang_closing,
-                          indent_char, noqa):
+                          indent_char, noqa, indent_size):
     """Override pycodestyle's function to provide indentation information."""
     first_row = tokens[0][2][0]
     nrows = 1 + tokens[-1][2][0] - first_row
     if noqa or nrows == 1:
         return
 
-    # indent_next tells us whether the next block is indented. Assuming
-    # that it is indented by 4 spaces, then we should not allow 4-space
-    # indents on the final continuation line. In turn, some other
-    # indents are allowed to have an extra 4 spaces.
+    # indent_next tells us whether the next block is indented. Avoid using
+    # the same indentation on the final continuation line. In turn, some
+    # other indents are allowed to have an extra indentation level.
     indent_next = logical_line.endswith(':')
 
     row = depth = 0
     valid_hangs = (
-        (DEFAULT_INDENT_SIZE,)
-        if indent_char != '\t' else (DEFAULT_INDENT_SIZE,
-                                     2 * DEFAULT_INDENT_SIZE)
+        (indent_size,)
+        if indent_char != '\t' else (indent_size, 2 * indent_size)
     )
 
     # Remember how many brackets were opened on each line.
@@ -315,7 +307,7 @@ def continued_indentation(logical_line, tokens, indent_level, hang_closing,
                     yield (start, 'E128 {}'.format(indent[depth]))
             elif (hanging_indent or
                   (indent_next and
-                   rel_indent[row] == 2 * DEFAULT_INDENT_SIZE)):
+                   rel_indent[row] == 2 * indent_size)):
                 # Hanging indent is verified.
                 if close_bracket and not hang_closing:
                     yield (start, 'E123 {}'.format(indent_level +
@@ -329,7 +321,7 @@ def continued_indentation(logical_line, tokens, indent_level, hang_closing,
                 pass
             else:
                 one_indented = (indent_level + rel_indent[open_row] +
-                                DEFAULT_INDENT_SIZE)
+                                indent_size)
                 # Indent is broken.
                 if hang <= 0:
                     error = ('E122', one_indented)
@@ -337,7 +329,7 @@ def continued_indentation(logical_line, tokens, indent_level, hang_closing,
                     error = ('E127', indent[depth])
                 elif not close_bracket and hangs[depth]:
                     error = ('E131', one_indented)
-                elif hang > DEFAULT_INDENT_SIZE:
+                elif hang > indent_size:
                     error = ('E126', one_indented)
                 else:
                     hangs[depth] = hang
@@ -355,6 +347,8 @@ def continued_indentation(logical_line, tokens, indent_level, hang_closing,
             indent_chances[start[1]] = True
         # Deal with implicit string concatenation.
         elif (token_type in (tokenize.STRING, tokenize.COMMENT) or
+              (IS_SUPPORT_TOKEN_FSTRING and
+               token_type == tokenize.FSTRING_START) or
               text in ('u', 'ur', 'b', 'br')):
             indent_chances[start[1]] = str
         # Special case for the "if" statement because len("if (") is equal to
@@ -410,10 +404,10 @@ def continued_indentation(logical_line, tokens, indent_level, hang_closing,
     if (
         indent_next and
         not last_line_begins_with_multiline and
-        pycodestyle.expand_indent(line) == indent_level + DEFAULT_INDENT_SIZE
+        pycodestyle.expand_indent(line) == indent_level + indent_size
     ):
-        pos = (start[0], indent[0] + 4)
-        desired_indent = indent_level + 2 * DEFAULT_INDENT_SIZE
+        pos = (start[0], indent[0] + indent_size)
+        desired_indent = indent_level + 2 * indent_size
         if visual_indent:
             yield (pos, 'E129 {}'.format(desired_indent))
         else:
@@ -619,6 +613,7 @@ class FixPEP8(object):
             'select': self.options.select,
             'max_line_length': self.options.max_line_length,
             'hang_closing': self.options.hang_closing,
+            'indent_size': self.options.indent_size,
         }
         results = _execute_pep8(pep8_options, self.source)
 
@@ -749,6 +744,9 @@ class FixPEP8(object):
         line_index = result['line'] - 1
         target = self.source[line_index]
         offset = result['column'] - 1
+
+        if joins_fstring_braces(self.source, line_index, offset):
+            return []
 
         fixed = fix_whitespace(target,
                                offset=offset,
@@ -995,6 +993,11 @@ class FixPEP8(object):
         if not (target in self.imports and self.imports[target] != line_index):
             mod_offset = get_module_imports_on_top_of_file(self.source,
                                                            line_index)
+            disabled_ranges = get_disabled_ranges(
+                ''.join(self.original_source))
+            if any(start <= line_index + 1 and end >= mod_offset + 1
+                   for start, end in disabled_ranges):
+                return []
             self.source[mod_offset] = line + self.source[mod_offset]
         for offset in range(i):
             self.source[line_index+offset] = ''
@@ -1112,21 +1115,23 @@ class FixPEP8(object):
             return []  # pragma: no cover
         logical_lines = logical[2]
 
-        # Avoid applying this when indented.
+        # A compound header can span several physical lines. Splitting its
+        # semicolons would move statements outside the inline suite.
         # https://docs.python.org/reference/compound_stmts.html
-        for line in logical_lines:
-            if (
-                result['id'] == 'E702'
-                and ':' in line
-                and pycodestyle.STARTSWITH_INDENT_STATEMENT_REGEX.match(line)
-            ):
-                if self.options.verbose:
-                    print(
-                        '---> avoid fixing {error} with '
-                        'other compound statements'.format(error=result['id']),
-                        file=sys.stderr
-                    )
-                return []
+        logical_line = ''.join(logical_lines)
+        if (
+            result['id'] == 'E702'
+            and ':' in logical_line
+            and pycodestyle.STARTSWITH_INDENT_STATEMENT_REGEX.match(
+                logical_line)
+        ):
+            if self.options.verbose:
+                print(
+                    '---> avoid fixing {error} with '
+                    'other compound statements'.format(error=result['id']),
+                    file=sys.stderr
+                )
+            return []
 
         line_index = result['line'] - 1
         target = self.source[line_index]
@@ -1228,68 +1233,84 @@ class FixPEP8(object):
 
             self.source[line_index] = left + new_right
 
-    def fix_e713(self, result):
-        """Fix (trivial case of) non-membership check."""
+    def _fix_negative_comparison(self, result, operator, replacement):
+        """Fix negative membership ('not in') or identity ('is not') checks."""
         (line_index, offset, target) = get_index_offset_contents(result,
                                                                  self.source)
+        after_target = target[offset:]
+        lines = iter(itertools.chain([after_target],
+                                     self.source[line_index + 1:]))
+        token_stream = tokenize.generate_tokens(lambda: next(lines, ''))
+        try:
+            first_token = next(token_stream, None)
+            if (
+                first_token is None or
+                first_token.type != tokenize.NAME or
+                first_token.string != 'not'
+            ):
+                return
 
-        # to convert once 'not in' -> 'in'
-        before_target = target[:offset]
-        target = target[offset:]
-        match_notin = COMPARE_NEGATIVE_REGEX_THROUGH.search(target)
-        notin_pos_start, notin_pos_end = 0, 0
-        if match_notin:
-            notin_pos_start = match_notin.start(1)
-            notin_pos_end = match_notin.end()
-            target = '{}{} {}'.format(
-                target[:notin_pos_start], 'in', target[notin_pos_end:])
+            operand_start = None
+            operand_end = None
+            fstring_depth = 0
+            for tok in token_stream:
+                if (
+                    tok.start[0] != 1 or
+                    tok.type in (tokenize.NEWLINE, tokenize.NL,
+                                 tokenize.COMMENT, tokenize.ENDMARKER)
+                ):
+                    return
+                if IS_SUPPORT_TOKEN_FSTRING and tok.type in (
+                    tokenize.FSTRING_START, tokenize.FSTRING_END
+                ):
+                    if operand_start is None:
+                        operand_start = tok.start[1]
+                    operand_end = tok.end[1]
+                    fstring_depth += (
+                        1 if tok.type == tokenize.FSTRING_START else -1
+                    )
+                    continue
+                if fstring_depth > 0:
+                    operand_end = tok.end[1]
+                    continue
+                if tok.type == tokenize.NAME and tok.string == operator:
+                    if operand_start is None:
+                        return
+                    if _has_following_comparison(
+                        after_target[tok.end[1]:],
+                        self.source[line_index + 1:]
+                    ):
+                        return
+                    operand = after_target[operand_start:operand_end]
+                    self.source[line_index] = '{}{} {}{}'.format(
+                        target[:offset],
+                        operand,
+                        replacement,
+                        after_target[tok.end[1]:])
+                    return
+                if (
+                    (tok.type == tokenize.OP and tok.string in (
+                        '(', ')', '[', ']', '{', '}', ',', ':', ';',
+                        '==', '!=', '<', '>', '<=', '>=', ':='
+                    )) or
+                    (tok.type == tokenize.NAME and
+                     keyword.iskeyword(tok.string) and
+                     tok.string not in ('True', 'False', 'None'))
+                ):
+                    return
+                if operand_start is None:
+                    operand_start = tok.start[1]
+                operand_end = tok.end[1]
+        except (tokenize.TokenError, IndentationError):
+            return
 
-        # fix 'not in'
-        match = COMPARE_NEGATIVE_REGEX.search(target)
-        if match:
-            if match.group(3) == 'in':
-                pos_start = match.start(1)
-                new_target = '{5}{0}{1} {2} {3} {4}'.format(
-                    target[:pos_start], match.group(2), match.group(1),
-                    match.group(3), target[match.end():], before_target)
-                if match_notin:
-                    # revert 'in' -> 'not in'
-                    pos_start = notin_pos_start + offset
-                    pos_end = notin_pos_end + offset - 4     # len('not ')
-                    new_target = '{}{} {}'.format(
-                        new_target[:pos_start], 'not in', new_target[pos_end:])
-                self.source[line_index] = new_target
+    def fix_e713(self, result):
+        """Fix (trivial case of) non-membership check."""
+        self._fix_negative_comparison(result, 'in', 'not in')
 
     def fix_e714(self, result):
         """Fix object identity should be 'is not' case."""
-        (line_index, offset, target) = get_index_offset_contents(result,
-                                                                 self.source)
-
-        # to convert once 'is not' -> 'is'
-        before_target = target[:offset]
-        target = target[offset:]
-        match_isnot = COMPARE_NEGATIVE_REGEX_THROUGH.search(target)
-        isnot_pos_start, isnot_pos_end = 0, 0
-        if match_isnot:
-            isnot_pos_start = match_isnot.start(1)
-            isnot_pos_end = match_isnot.end()
-            target = '{}{} {}'.format(
-                target[:isnot_pos_start], 'in', target[isnot_pos_end:])
-
-        match = COMPARE_NEGATIVE_REGEX.search(target)
-        if match:
-            if match.group(3).startswith('is'):
-                pos_start = match.start(1)
-                new_target = '{5}{0}{1} {2} {3} {4}'.format(
-                    target[:pos_start], match.group(2), match.group(3),
-                    match.group(1), target[match.end():], before_target)
-                if match_isnot:
-                    # revert 'is' -> 'is not'
-                    pos_start = isnot_pos_start + offset
-                    pos_end = isnot_pos_end + offset - 4     # len('not ')
-                    new_target = '{}{} {}'.format(
-                        new_target[:pos_start], 'is not', new_target[pos_end:])
-                self.source[line_index] = new_target
+        self._fix_negative_comparison(result, 'is', 'is not')
 
     def fix_e721(self, result):
         """fix comparison type"""
@@ -1377,6 +1398,10 @@ class FixPEP8(object):
                                                             self.source)
         match = LAMBDA_REGEX.search(target)
         if match:
+            # A default value that is a lambda has a colon of its own, so the
+            # first colon does not end the parameters.
+            if re.search(r'\blambda\b', match.group(2)):
+                return []
             end = match.end()
             self.source[line_index] = '{}def {}({}): return {}'.format(
                 target[:match.start(0)], match.group(1), match.group(2),
@@ -1559,8 +1584,16 @@ def get_module_imports_on_top_of_file(source, import_line_index):
         return line and (line[0] == '"' or line[0] == "'")
 
     def is_future_import(line):
-        nodes = ast.parse(line)
-        for n in nodes.body:
+        """Return whether the statement is a "__future__" import.
+
+        None is returned when the line holds no statement at all, such as a
+        comment or a blank line.
+
+        """
+        nodes = ast.parse(line).body
+        if not nodes:
+            return None
+        for n in nodes:
             if isinstance(n, ast.ImportFrom) and n.module == '__future__':
                 return True
         return False
@@ -1568,15 +1601,24 @@ def get_module_imports_on_top_of_file(source, import_line_index):
     def has_future_import(source):
         offset = 0
         line = ''
+        found = False
+        found_offset = 0
         for _, next_line in source:
             for line_part in next_line.strip().splitlines(True):
                 line = line + line_part
                 try:
-                    return is_future_import(line), offset
+                    is_future = is_future_import(line)
                 except SyntaxError:
                     continue
+                line = ''
+                if is_future is False:
+                    return found, found_offset
+                if is_future:
+                    found = True
+                    found_offset = offset
+                break
             offset += 1
-        return False, offset
+        return found, found_offset
 
     allowed_try_keywords = ('try', 'except', 'else', 'finally')
     in_docstring = False
@@ -1600,6 +1642,12 @@ def get_module_imports_on_top_of_file(source, import_line_index):
         if not line.rstrip():
             continue
         elif line.startswith('#'):
+            continue
+        elif line[:1].isspace():
+            # An indented line, so we are inside a block: for example the
+            # imports in a "try: import x / except ImportError:" at the top
+            # of the file. Returning this position would move a module level
+            # import into that block.
             continue
 
         if line.startswith('import '):
@@ -1750,6 +1798,65 @@ def _find_logical(source_lines):
             elif t[1] in '}])':
                 parens -= 1
     return (logical_start, logical_end)
+
+
+def _has_following_comparison(rest_of_line, following_lines):
+    """Return True if the comparison continues with another operator.
+
+    The arguments are the source that follows the first operator. This is
+    True for chained comparisons ("a in b in c") and for "is not", where
+    dropping the leading "not" would change the meaning.
+
+    """
+    # The added bracket makes line breaks insignificant to the tokenizer, as
+    # the comparison may be inside of brackets that are opened before it.
+    lines = iter(itertools.chain(['(' + rest_of_line], following_lines))
+    depth = -1
+    has_operand = False
+    after_newline = False
+    try:
+        token_stream = tokenize.generate_tokens(lambda: next(lines, ''))
+        for tok in token_stream:
+            if tok.type == tokenize.COMMENT:
+                continue
+            if tok.type == tokenize.NL:
+                after_newline = has_operand
+                continue
+            starts_line = after_newline
+            after_newline = False
+
+            if tok.type == tokenize.OP and tok.string in ('(', '[', '{'):
+                depth += 1
+                has_operand = has_operand or depth > 0
+                continue
+            if tok.type == tokenize.OP and tok.string in (')', ']', '}'):
+                depth -= 1
+                if depth < 0:
+                    return False
+                continue
+
+            has_operand = True
+            if depth > 0:
+                continue
+            if tok.type == tokenize.OP:
+                if tok.string in ('==', '!=', '<', '>', '<=', '>='):
+                    return True
+                if tok.string in (',', ':', ';', '='):
+                    return False
+            elif tok.type == tokenize.NAME:
+                if tok.string in ('in', 'is'):
+                    return True
+                if tok.string == 'not':
+                    # At the start of a line, this may be the next statement.
+                    return not starts_line or next(token_stream).string == 'in'
+                if starts_line or tok.string in ('and', 'or', 'if', 'else',
+                                                 'for', 'async', 'as'):
+                    return False
+    except (SyntaxError, tokenize.TokenError):
+        # The closing bracket of the enclosing expression does not match the
+        # added one, or the end of the source is reached.
+        pass
+    return False
 
 
 def _get_logical(source_lines, result, logical_start, logical_end):
@@ -1980,7 +2087,7 @@ def _shorten_line(tokens, source, indentation, indent_word,
             not is_probably_part_of_multiline(previous_line) and
             not is_probably_part_of_multiline(source) and
             not source[start_offset + 1:].strip().lower().startswith(
-                ('noqa', 'pragma:', 'pylint:'))
+                ('noqa', 'pragma:', 'pylint:', 'type:'))
         ):
             # Move inline comments to previous line.
             first = source[:start_offset]
@@ -2836,6 +2943,29 @@ def _reflow_lines(parsed_tokens, indentation, max_line_length,
     return lines.emit()
 
 
+def _tokens_have_balanced_brackets(tokens):
+    """Return True if the brackets in the tokens open and close cleanly.
+
+    The reflow machinery (``ReformattedLines``) assumes every closing
+    bracket has a matching opening bracket earlier in the same token
+    stream. A physical line that is only a fragment of a larger
+    multi-line statement can start or end in the middle of a bracket,
+    which would make the running depth go negative (or leave it above
+    zero at the end) and trigger an ``AssertionError`` during reflow.
+
+    """
+    depth = 0
+    for tok in tokens:
+        token_string = tok[1]
+        if token_string in ('(', '[', '{'):
+            depth += 1
+        elif token_string in (')', ']', '}'):
+            depth -= 1
+            if depth < 0:
+                return False
+    return depth == 0
+
+
 def _shorten_line_at_tokens_new(tokens, source, indentation,
                                 max_line_length):
     """Shorten the line taking its length into account.
@@ -2847,6 +2977,12 @@ def _shorten_line_at_tokens_new(tokens, source, indentation,
     # Yield the original source so to see if it's a better choice than the
     # shortened candidate lines we generate here.
     yield indentation + source
+
+    if not _tokens_have_balanced_brackets(tokens):
+        # The tokens are only a fragment of a larger multi-line statement
+        # (unbalanced brackets). Reflowing them would drive the bracket
+        # depth negative and crash, so leave the line unchanged.
+        return
 
     parsed_tokens = _parse_tokens(tokens)
 
@@ -3003,6 +3139,45 @@ def fix_whitespace(line, offset, replacement):
         return line
 
     return left + replacement + right
+
+
+def joins_fstring_braces(source, line_index, offset):
+    """Return True if removing the whitespace at offset joins two braces of
+    an f-string or t-string replacement field.
+
+    In an f-string, "{ {" and "} }" are the braces of a replacement field that
+    holds a dict or a set, but "{{" and "}}" are escaped braces.
+    """
+    line = source[line_index]
+    left = line[:offset].rstrip('\n\r \t\\')
+    right = line[offset:].lstrip('\n\r \t\\')
+    if left[-1:] + right[:1] not in ('{{', '}}'):
+        return False
+
+    # Python 3.11 and older have no tokens for the parts of f-strings.
+    start_types = {getattr(tokenize, name, None)
+                   for name in ('FSTRING_START', 'TSTRING_START')}
+    end_types = {getattr(tokenize, name, None)
+                 for name in ('FSTRING_END', 'TSTRING_END')}
+
+    # A fix can split a line or add blank lines in front of it within one
+    # element of source, so find the brace's row and column in the text.
+    text = ''.join(source)
+    position = len(''.join(source[:line_index])) + len(left) - 1
+    brace = (text.count('\n', 0, position) + 1,
+             position - text.rfind('\n', 0, position) - 1)
+    depth = 0
+    try:
+        for token_type, _, start, _, _ in generate_tokens(text):
+            if start >= brace:
+                break
+            if token_type in start_types:
+                depth += 1
+            elif token_type in end_types:
+                depth -= 1
+    except (SyntaxError, tokenize.TokenError):
+        return False
+    return depth > 0
 
 
 def _execute_pep8(pep8_options, source):
@@ -3244,7 +3419,11 @@ def _leading_space_count(line):
 def check_syntax(code):
     """Return True if syntax is okay."""
     try:
-        return compile(code, '<string>', 'exec', dont_inherit=True)
+        # User code may contain `x is 0` etc. Compiling that emits
+        # SyntaxWarning on 3.8+; this is a syntax probe, not a lint.
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', SyntaxWarning)
+            return compile(code, '<string>', 'exec', dont_inherit=True)
     except (SyntaxError, TypeError, ValueError):
         return False
 
@@ -3551,18 +3730,13 @@ def commented_out_code_lines(source):
 
             if token_type == tokenize.COMMENT:
                 stripped_line = token_string.lstrip('#').strip()
-                with warnings.catch_warnings():
-                    # ignore SyntaxWarning in Python3.8+
-                    # refs:
-                    #   https://bugs.python.org/issue15248
-                    #   https://docs.python.org/3.8/whatsnew/3.8.html#other-language-changes
-                    warnings.filterwarnings("ignore", category=SyntaxWarning)
-                    if (
-                        ' ' in stripped_line and
-                        '#' not in stripped_line and
-                        check_syntax(stripped_line)
-                    ):
-                        line_numbers.append(start_row)
+                # check_syntax() already suppresses SyntaxWarning.
+                if (
+                    ' ' in stripped_line and
+                    '#' not in stripped_line and
+                    check_syntax(stripped_line)
+                ):
+                    line_numbers.append(start_row)
     except (SyntaxError, tokenize.TokenError):
         pass
 
@@ -4069,12 +4243,12 @@ def parse_args(arguments, apply_config=False):
 
     if args.select:
         args.select = _expand_codes(
-            _split_comma_separated(args.select),
-            (_split_comma_separated(args.ignore) if args.ignore else [])
+            _split_codes(args.select),
+            (_split_codes(args.ignore) if args.ignore else [])
         )
 
     if args.ignore:
-        args.ignore = _split_comma_separated(args.ignore)
+        args.ignore = _split_codes(args.ignore)
         if all(
                 not any(
                     conflicting_code.startswith(ignore_code)
@@ -4088,7 +4262,7 @@ def parse_args(arguments, apply_config=False):
             # Enable everything by default if aggressive.
             args.select = {'E', 'W1', 'W2', 'W3', 'W6'}
         else:
-            args.ignore = _split_comma_separated(DEFAULT_IGNORE)
+            args.ignore = _split_codes(DEFAULT_IGNORE)
 
     if args.exclude:
         args.exclude = _split_comma_separated(args.exclude)
@@ -4146,7 +4320,7 @@ def _get_normalize_options(args, config, section, option_list):
             if v.strip() == "auto":
                 # skip to special case
                 if args.verbose:
-                    print(f"ignore config: {k}={v}")
+                    print(f"ignore config: {k}={v}", file=sys.stderr)
                 continue
             value = config.getint(section, k)
         elif opt_type is bool:
@@ -4162,12 +4336,13 @@ def read_config(args, parser):
 
     try:
         if args.verbose and os.path.exists(args.global_config):
-            print("read config path: {}".format(args.global_config))
+            print("read config path: {}".format(args.global_config),
+                  file=sys.stderr)
         config.read(args.global_config)
 
         if not args.ignore_local_config:
-            parent = tail = args.files and os.path.abspath(
-                os.path.commonprefix(args.files))
+            parent = tail = args.files and os.path.commonpath(
+                [os.path.abspath(fn) for fn in args.files])
             while tail:
                 if config.read([os.path.join(parent, fn)
                                 for fn in PROJECT_CONFIG]):
@@ -4179,7 +4354,7 @@ def read_config(args, parser):
                             print(
                                 "read config path: {}".format(
                                     os.path.join(parent, fn)
-                                )
+                                ), file=sys.stderr
                             )
                     break
                 (parent, tail) = os.path.split(parent)
@@ -4196,7 +4371,7 @@ def read_config(args, parser):
             ):
                 if args.verbose:
                     print("enable config: section={}, key={}, value={}".format(
-                        section, k, value))
+                        section, k, value), file=sys.stderr)
                 defaults[norm_opt] = value
 
         parser.set_defaults(**defaults)
@@ -4209,20 +4384,11 @@ def read_config(args, parser):
 
 def read_pyproject_toml(args, parser):
     """Read pyproject.toml and load configuration."""
-    if sys.version_info >= (3, 11):
-        import tomllib
-    else:
-        import tomli as tomllib
-
     config = None
 
-    if os.path.exists(args.global_config):
-        with open(args.global_config, "rb") as fp:
-            config = tomllib.load(fp)
-
     if not args.ignore_local_config:
-        parent = tail = args.files and os.path.abspath(
-            os.path.commonprefix(args.files))
+        parent = tail = args.files and os.path.commonpath(
+            [os.path.abspath(fn) for fn in args.files])
         while tail:
             pyproject_toml = os.path.join(parent, "pyproject.toml")
             if os.path.exists(pyproject_toml):
@@ -4230,6 +4396,11 @@ def read_pyproject_toml(args, parser):
                     config = tomllib.load(fp)
                     break
             (parent, tail) = os.path.split(parent)
+
+    # A local TOML file takes precedence, even if the global file is INI.
+    if config is None and os.path.exists(args.global_config):
+        with open(args.global_config, "rb") as fp:
+            config = tomllib.load(fp)
 
     if not config:
         return None
@@ -4254,7 +4425,7 @@ def read_pyproject_toml(args, parser):
             value = v
         if args.verbose:
             print("enable pyproject.toml config: "
-                  "key={}, value={}".format(k, value))
+                  "key={}, value={}".format(k, value), file=sys.stderr)
         defaults[norm_opt] = value
 
     if defaults:
@@ -4262,6 +4433,11 @@ def read_pyproject_toml(args, parser):
         parser.set_defaults(**defaults)
 
     return parser
+
+
+def _split_codes(string):
+    """Return a set of error codes separated by commas or whitespace."""
+    return {code for code in re.split(r'[,\s]+', string) if code}
 
 
 def _split_comma_separated(string):
@@ -4614,7 +4790,7 @@ def fix_multiple_files(filenames, options, output=None):
 
 def is_python_file(filename):
     """Return True if filename is Python file."""
-    if filename.endswith('.py'):
+    if filename.endswith(('.py', '.pyi')):
         return True
 
     try:
@@ -4652,12 +4828,30 @@ def wrap_output(output, encoding):
     """Return output with specified encoding."""
     return codecs.getwriter(encoding)(output.buffer
                                       if hasattr(output, 'buffer')
-                                      else output)
+                                      else output,
+                                      'backslashreplace')
 
 
 def get_encoding():
     """Return preferred encoding."""
     return locale.getpreferredencoding() or sys.getdefaultencoding()
+
+
+def read_stdin_source(encoding):
+    """Return standard input decoded the way a source file would be.
+
+    sys.stdin.read() uses the encoding of the console, which on Windows is
+    often a legacy code page. Reading the bytes ourselves lets us fall back
+    the same way detect_encoding() does for files.
+    """
+    raw = sys.stdin.buffer.read()
+    for candidate in (encoding, 'utf-8'):
+        try:
+            return raw.decode(candidate)
+        except (UnicodeDecodeError, LookupError):
+            continue
+    # latin-1 maps every byte, so this is the end of the chain.
+    return raw.decode('latin-1')
 
 
 def main(argv=None, apply_config=True):
@@ -4685,7 +4879,7 @@ def main(argv=None, apply_config=True):
             assert not args.in_place
 
             encoding = sys.stdin.encoding or get_encoding()
-            read_stdin = sys.stdin.read()
+            read_stdin = read_stdin_source(encoding)
             fixed_stdin = fix_code(read_stdin, args, encoding=encoding)
 
             # LineEndingWrapper is unnecessary here due to the symmetry between
