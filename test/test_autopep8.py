@@ -749,6 +749,13 @@ print('python')
         pep8_result = {'id': 'foobar'}
         self.assertGreater(autopep8._priority_key(pep8_result), 1)
 
+    def test_is_unary_operator(self):
+        tokens = list(
+            tokenize.generate_tokens(StringIO('-x - (-y)\n').readline))
+        self.assertTrue(autopep8._is_unary_operator(tokens, 0))
+        self.assertFalse(autopep8._is_unary_operator(tokens, 2))
+        self.assertTrue(autopep8._is_unary_operator(tokens, 4))
+
     def test_decode_filename(self):
         self.assertEqual('foo.py', autopep8.decode_filename(b'foo.py'))
 
