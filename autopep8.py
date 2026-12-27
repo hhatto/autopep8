@@ -1276,19 +1276,11 @@ class FixPEP8(object):
                 if tok.type == tokenize.NAME and tok.string == operator:
                     if operand_start is None:
                         return
-                    if operator == 'is':
-                        for next_tok in token_stream:
-                            if next_tok.type in (
-                                tokenize.NL, tokenize.NEWLINE,
-                                tokenize.INDENT, tokenize.COMMENT
-                            ):
-                                continue
-                            if (
-                                next_tok.type == tokenize.NAME and
-                                next_tok.string == 'not'
-                            ):
-                                return
-                            break
+                    if _has_following_comparison(
+                        after_target[tok.end[1]:],
+                        self.source[line_index + 1:]
+                    ):
+                        return
                     operand = after_target[operand_start:operand_end]
                     self.source[line_index] = '{}{} {}{}'.format(
                         target[:offset],
@@ -1806,6 +1798,65 @@ def _find_logical(source_lines):
             elif t[1] in '}])':
                 parens -= 1
     return (logical_start, logical_end)
+
+
+def _has_following_comparison(rest_of_line, following_lines):
+    """Return True if the comparison continues with another operator.
+
+    The arguments are the source that follows the first operator. This is
+    True for chained comparisons ("a in b in c") and for "is not", where
+    dropping the leading "not" would change the meaning.
+
+    """
+    # The added bracket makes line breaks insignificant to the tokenizer, as
+    # the comparison may be inside of brackets that are opened before it.
+    lines = iter(itertools.chain(['(' + rest_of_line], following_lines))
+    depth = -1
+    has_operand = False
+    after_newline = False
+    try:
+        token_stream = tokenize.generate_tokens(lambda: next(lines, ''))
+        for tok in token_stream:
+            if tok.type == tokenize.COMMENT:
+                continue
+            if tok.type == tokenize.NL:
+                after_newline = has_operand
+                continue
+            starts_line = after_newline
+            after_newline = False
+
+            if tok.type == tokenize.OP and tok.string in ('(', '[', '{'):
+                depth += 1
+                has_operand = has_operand or depth > 0
+                continue
+            if tok.type == tokenize.OP and tok.string in (')', ']', '}'):
+                depth -= 1
+                if depth < 0:
+                    return False
+                continue
+
+            has_operand = True
+            if depth > 0:
+                continue
+            if tok.type == tokenize.OP:
+                if tok.string in ('==', '!=', '<', '>', '<=', '>='):
+                    return True
+                if tok.string in (',', ':', ';', '='):
+                    return False
+            elif tok.type == tokenize.NAME:
+                if tok.string in ('in', 'is'):
+                    return True
+                if tok.string == 'not':
+                    # At the start of a line, this may be the next statement.
+                    return not starts_line or next(token_stream).string == 'in'
+                if starts_line or tok.string in ('and', 'or', 'if', 'else',
+                                                 'for', 'async', 'as'):
+                    return False
+    except (SyntaxError, tokenize.TokenError):
+        # The closing bracket of the enclosing expression does not match the
+        # added one, or the end of the source is reached.
+        pass
+    return False
 
 
 def _get_logical(source_lines, result, logical_start, logical_end):
