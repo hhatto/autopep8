@@ -6234,6 +6234,14 @@ for i in range(3):
             stdout = p.communicate()[0].decode('utf-8')
             self.assertIn('\n\n\nclass A:', '\n'.join(stdout.splitlines()))
 
+    def test_fix_file_keeps_blank_lines_of_stub_file(self):
+        original = 'import os\ndef f() -> None:\n    ...\n'
+        with temporary_file_context(original, suffix='.pyi') as filename:
+            self.assertEqual(original, autopep8.fix_file(filename))
+            options = autopep8.parse_args(['--select=E302', filename])
+            self.assertIn('\n\n\ndef f',
+                          autopep8.fix_file(filename, options))
+
     def test_recursive_should_not_crash_on_unicode_filename(self):
         temp_directory = mkdtemp(dir='.')
         try:
