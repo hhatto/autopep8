@@ -1710,6 +1710,29 @@ def get_fixed_long_line(target, previous_line, original,
     if candidates:
         best_candidate = candidates[0]
 
+        # A line longer than twice max_line_length cannot fit after one break.
+        # If that winner still overflows, reflow so later lines keep filling.
+        # Shorter leftover overflow can still fit in two lines, so keep the
+        # original ranked wrap unless a filled reflow is required.
+        if (longest_line_length(best_candidate) > max_line_length and
+                max(longest_line_length(original),
+                    longest_line_length(target)) > 2 * max_line_length):
+            reflowed = list(_shorten_line_at_tokens_new(
+                tokens=tokens,
+                source=source,
+                indentation=indent,
+                max_line_length=max_line_length))
+            fitting = [candidate for candidate in reflowed
+                       if longest_line_length(candidate) <= max_line_length]
+            if fitting:
+                best_candidate = sorted(
+                    fitting,
+                    key=lambda x: line_shortening_rank(
+                        x,
+                        indent_word,
+                        max_line_length,
+                        experimental=experimental))[0]
+
         # Don't allow things to get longer.
         if longest_line_length(best_candidate) > longest_line_length(original):
             return None
