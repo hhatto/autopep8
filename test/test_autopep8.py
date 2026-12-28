@@ -5871,6 +5871,80 @@ fix = 3
         with autopep8_context(test_code) as result:
             self.assertEqual(expected_output, result)
 
+    def test_fmt_reenable_text_in_string_is_not_a_directive(self):
+        test_code = """\
+# fmt: off
+skip=1
+s = "# fmt: on"
+skip=2
+# fmt: on
+fix=1
+"""
+        expected_output = """\
+# fmt: off
+skip=1
+s = "# fmt: on"
+skip=2
+# fmt: on
+fix = 1
+"""
+        with autopep8_context(test_code) as result:
+            self.assertEqual(expected_output, result)
+
+    def test_fmt_reenable_text_in_docstring_is_not_a_directive(self):
+        test_code = """\
+# fmt: off
+def f():
+    '''doc
+
+    # autopep8: on
+    '''
+    skip=1
+"""
+        with autopep8_context(test_code) as result:
+            self.assertEqual(test_code, result)
+
+    def test_fmt_disable_text_in_string_is_not_a_directive(self):
+        test_code = """\
+s = "# fmt: off"
+fix=1
+"""
+        expected_output = """\
+s = "# fmt: off"
+fix = 1
+"""
+        with autopep8_context(test_code) as result:
+            self.assertEqual(expected_output, result)
+
+    def test_fmt_disable_text_in_docstring_is_not_a_directive(self):
+        test_code = """\
+def f():
+    '''doc
+
+    # fmt: off
+    '''
+    fix=1
+"""
+        expected_output = """\
+def f():
+    '''doc
+
+    # fmt: off
+    '''
+    fix = 1
+"""
+        with autopep8_context(test_code) as result:
+            self.assertEqual(expected_output, result)
+
+    def test_fmt_disable_with_syntax_error_after_the_directive(self):
+        test_code = """\
+# fmt: off
+skip=1
+def f(:
+"""
+        with autopep8_context(test_code) as result:
+            self.assertEqual(test_code, result)
+
     def test_general_disable(self):
         test_code = """\
 # fmt: off
