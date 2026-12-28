@@ -1712,11 +1712,13 @@ def get_fixed_long_line(target, previous_line, original,
 
         # A line longer than twice max_line_length cannot fit after one break.
         # If that winner still overflows, reflow so later lines keep filling.
-        # Shorter leftover overflow can still fit in two lines, so keep the
-        # original ranked wrap unless a filled reflow is required.
+        # Limit this to statements originally written on one line: with -aa or
+        # --experimental, target is the joined logical line, so a multi-line
+        # statement could otherwise be reflowed even when no original line is
+        # longer than twice the limit.
         if (longest_line_length(best_candidate) > max_line_length and
-                max(longest_line_length(original),
-                    longest_line_length(target)) > 2 * max_line_length):
+                len(original.splitlines()) == 1 and
+                len(original.rstrip()) > 2 * max_line_length):
             reflowed = list(_shorten_line_at_tokens_new(
                 tokens=tokens,
                 source=source,

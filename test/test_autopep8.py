@@ -3594,22 +3594,27 @@ models = {
 """
         fixed = """\
 models = {
-    'auth.group':
-    {'Meta': {'object_name': 'Group'},
-     'permissions':
-     ('django.db.models.fields.related.ManyToManyField', [],
-      {'to': "orm['auth.Permission']", 'symmetrical': 'False',
-       'blank': 'True'})},
-    'auth.permission':
-    {
-        'Meta':
-        {
-            'ordering':
-            "('content_type__app_label', 'content_type__model', 'codename')",
+    'auth.group': {
+        'Meta': {
+            'object_name': 'Group'},
+        'permissions': (
+            'django.db.models.fields.related.ManyToManyField',
+            [],
+            {
+                'to': "orm['auth.Permission']",
+                'symmetrical': 'False',
+                'blank': 'True'})},
+    'auth.permission': {
+        'Meta': {
+            'ordering': "('content_type__app_label', 'content_type__model', 'codename')",
             'unique_together': "(('content_type', 'codename'),)",
             'object_name': 'Permission'},
-        'name': ('django.db.models.fields.CharField', [],
-                 {'max_length': '50'})}, }
+        'name': (
+            'django.db.models.fields.CharField',
+            [],
+            {
+                'max_length': '50'})},
+}
 """
         with autopep8_context(line, options=['-aa']) as result:
             self.assertEqual(fixed, result)
@@ -7546,27 +7551,24 @@ models = {
     },
 }
 """
-        fixed = """\
-models = {
-    'auth.group':
-    {'Meta': {'object_name': 'Group'},
-     'permissions':
-     ('django.db.models.fields.related.ManyToManyField', [],
-      {'to': "orm['auth.Permission']", 'symmetrical': 'False',
-       'blank': 'True'})},
-    'auth.permission':
-    {
-        'Meta':
-        {
-            'ordering':
-            "('content_type__app_label', 'content_type__model', 'codename')",
-            'unique_together': "(('content_type', 'codename'),)",
-            'object_name': 'Permission'},
-        'name': ('django.db.models.fields.CharField', [],
-                 {'max_length': '50'})}, }
+        with autopep8_context(line, options=['--experimental']) as result:
+            self.assertEqual(line, result)
+
+    def test_e501_experimental_does_not_reflow_multiline_dict(self):
+        line = """\
+config = {
+    'name': 'example',
+    'description': 'a string that is somewhat long and goes beyond the limit!!',
+    'enabled': True,
+    'options': {
+        'first': [1, 2, 3],
+        'second': other_function_name(argument_one, argument_two, argument3),
+    },
+    'more': 'values',
+}
 """
         with autopep8_context(line, options=['--experimental']) as result:
-            self.assertEqual(fixed, result)
+            self.assertEqual(line, result)
 
     def test_e501_experimental_and_multiple_logical_lines(self):
         line = """\
