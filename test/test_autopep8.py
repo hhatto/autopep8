@@ -161,6 +161,11 @@ class UnitTests(unittest.TestCase):
 
     @unittest.skipIf(sys.implementation.name == 'pypy',
                      'PyPy can tokenize unterminated string literals')
+    def test_fstring_debug_field_ranges_with_untokenizable_source(self):
+        self.assertEqual([], autopep8.fstring_debug_field_ranges('y = "\n'))
+
+    @unittest.skipIf(sys.implementation.name == 'pypy',
+                     'PyPy can tokenize unterminated string literals')
     def test_joins_fstring_braces_with_untokenizable_source(self):
         source = ['y = "\n', 'x = f"{ {1: 2}}"\n']
         self.assertFalse(autopep8.joins_fstring_braces(source, 1, 7))
