@@ -2028,6 +2028,20 @@ c
         with autopep8_context(line) as result:
             self.assertEqual(fixed, result)
 
+    def test_e203_slice_colon(self):
+        line = 'x[1 + 2 : 3 + 4]\n'
+        self.assertEqual(line, autopep8.fix_code(line))
+
+    def test_e203_slice_colon_without_space_after(self):
+        line = 'x[1 :2]\n'
+        fixed = 'x[1:2]\n'
+        self.assertEqual(fixed, autopep8.fix_code(line))
+
+    def test_e203_dict_colon_in_subscript(self):
+        line = 'x[{1 : 2}]\n'
+        fixed = 'x[{1: 2}]\n'
+        self.assertEqual(fixed, autopep8.fix_code(line))
+
     def test_e203_comma(self):
         line = '[1 , 2  , 3]\n'
         fixed = '[1, 2, 3]\n'
