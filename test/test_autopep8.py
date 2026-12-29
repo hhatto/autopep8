@@ -3959,6 +3959,49 @@ if True:
         with autopep8_context(line, options=['-aa']) as result:
             self.assertEqual(fixed, result)
 
+    def test_e501_hanging_indent_in_method(self):
+        line = """\
+class Batch:
+    def run(self):
+        return collect(start, finish, interval, count)
+"""
+        fixed = """\
+class Batch:
+    def run(self):
+        return collect(
+            start,
+            finish,
+            interval,
+            count)
+"""
+        options = ['-aa', '--select=E501', '--max-line-length=40']
+        with autopep8_context(line, options=options) as result:
+            self.assertEqual(fixed, result)
+
+    def test_e501_nested_list_before_missing_blank_line(self):
+        # Issue #520: fixing E301 must not outdent the list items.
+        line = """\
+class Build:
+    def start(self):
+        self.extra_args = [['--verbose-output-log',
+                            '--default-build-cache-directory={}'.format(DEFAULT_BUILD_ROOT_DIRECTORY)]]
+    def stop(self):
+        pass
+"""
+        fixed = """\
+class Build:
+    def start(self):
+        self.extra_args = [
+            [
+                '--verbose-output-log',
+                '--default-build-cache-directory={}'.format(DEFAULT_BUILD_ROOT_DIRECTORY)]]
+
+    def stop(self):
+        pass
+"""
+        with autopep8_context(line, options=['-aa']) as result:
+            self.assertEqual(fixed, result)
+
     def test_e501_with_multiple_keys_and_aggressive(self):
         line = """\
 one_two_three_four_five_six = {'one two three four five': 12345, 'asdfsdflsdkfjl sdflkjsdkfkjsfjsdlkfj sdlkfjlsfjs': '343',
