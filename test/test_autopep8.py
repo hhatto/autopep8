@@ -2032,6 +2032,10 @@ c
         line = 'x[1 + 2 : 3 + 4]\n'
         self.assertEqual(line, autopep8.fix_code(line))
 
+    def test_e203_slice_colon_issue_example(self):
+        line = 'v = input[n * 16 : n * 16 + 15]\n'
+        self.assertEqual(line, autopep8.fix_code(line))
+
     def test_e203_slice_colon_without_space_after(self):
         line = 'x[1 :2]\n'
         fixed = 'x[1:2]\n'
