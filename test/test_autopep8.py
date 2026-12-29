@@ -2597,6 +2597,13 @@ class Foo(object):
         with autopep8_context(first + second, options=options) as result:
             self.assertEqual(first + '\n\n' + second, result)
 
+    def test_e302_before_continued_decorator(self):
+        first = 'x = 1\n'
+        second = '\\\n@decorator\ndef f():\n    pass\n'
+        options = ['--select=E302']
+        with autopep8_context(first + second, options=options) as result:
+            self.assertEqual(first + '\n\n' + second, result)
+
     def test_e302_bug(self):
         """Avoid creating bad syntax."""
         line = r"""def repeatable_expr():      return [bracketed_choice, simple_match, rule_ref],\
