@@ -770,16 +770,16 @@ class FixPEP8(object):
         try:
             tokens = tokenize.generate_tokens(
                 io.StringIO(''.join(self.source)).readline)
-            for token in tokens:
-                if token.start[0] > result['line'] or (
-                        token.start[0] == result['line'] and
-                        token.start[1] >= colon):
+            for tok in tokens:
+                if tok.start[0] > result['line'] or (
+                        tok.start[0] == result['line'] and
+                        tok.start[1] >= colon):
                     break
-                if token.type != tokenize.OP:
+                if tok.type != tokenize.OP:
                     continue
-                if token.string in '([{':
-                    brackets.append(token.string)
-                elif token.string in ')]}' and brackets:
+                if tok.string in '([{':
+                    brackets.append(tok.string)
+                elif tok.string in ')]}' and brackets:
                     brackets.pop()
         except (IndentationError, SyntaxError, tokenize.TokenError):
             return self.fix_e201(result)
