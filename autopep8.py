@@ -502,7 +502,6 @@ class FixPEP8(object):
         self.fix_e129 = self._fix_reindent
         self.fix_e133 = self.fix_e131
         self.fix_e202 = self.fix_e201
-
         self.fix_e204 = self.fix_e201
         self.fix_e211 = self.fix_e201
         self.fix_e221 = self.fix_e271
