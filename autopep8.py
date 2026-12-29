@@ -2131,8 +2131,7 @@ def _shorten_line(tokens, source, indentation, indent_word,
                 fixed = first + '\n' + second
 
             # Only fix if syntax is okay.
-            if check_syntax(normalize_multiline(fixed)
-                            if aggressive else fixed):
+            if _check_reflow_syntax(fixed, normalize=aggressive):
                 yield indentation + fixed
 
 
@@ -2991,12 +2990,12 @@ def _shorten_line_at_tokens_new(tokens, source, indentation,
         # prefix. The second starts on the line after the prefix.
         fixed = _reflow_lines(parsed_tokens, indentation, max_line_length,
                               start_on_prefix_line=True)
-        if fixed and check_syntax(normalize_multiline(fixed.lstrip())):
+        if fixed and _check_reflow_syntax(fixed.lstrip(), normalize=True):
             yield fixed
 
         fixed = _reflow_lines(parsed_tokens, indentation, max_line_length,
                               start_on_prefix_line=False)
-        if fixed and check_syntax(normalize_multiline(fixed.lstrip())):
+        if fixed and _check_reflow_syntax(fixed.lstrip(), normalize=True):
             yield fixed
 
 
@@ -3072,8 +3071,7 @@ def _shorten_line_at_tokens(tokens, source, indentation, indent_word,
 
     assert fixed is not None
 
-    if check_syntax(normalize_multiline(fixed)
-                    if aggressive > 1 else fixed):
+    if _check_reflow_syntax(fixed, normalize=aggressive > 1):
         return indentation + fixed
 
     return None
@@ -3108,6 +3106,13 @@ def token_offsets(tokens):
 
         previous_end_row = end_row
         previous_end_column = end_column
+
+
+def _check_reflow_syntax(line, normalize):
+    # A line taken out of an async function loses its enclosing async scope.
+    if normalize:
+        line = normalize_multiline(line)
+    return check_syntax(line, flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
 
 
 def normalize_multiline(line):
@@ -3416,14 +3421,15 @@ def _leading_space_count(line):
     return i
 
 
-def check_syntax(code):
+def check_syntax(code, *, flags=0):
     """Return True if syntax is okay."""
     try:
         # User code may contain `x is 0` etc. Compiling that emits
         # SyntaxWarning on 3.8+; this is a syntax probe, not a lint.
         with warnings.catch_warnings():
             warnings.simplefilter('ignore', SyntaxWarning)
-            return compile(code, '<string>', 'exec', dont_inherit=True)
+            return compile(code, '<string>', 'exec',
+                           flags=flags, dont_inherit=True)
     except (SyntaxError, TypeError, ValueError):
         return False
 
