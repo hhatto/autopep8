@@ -2046,8 +2046,9 @@ c
         fixed = 'x[{1: 2}]\n'
         self.assertEqual(fixed, autopep8.fix_code(line))
 
-    @unittest.skipIf(sys.implementation.name == 'pypy',
-                     'PyPy can tokenize an unterminated string')
+    @unittest.skipIf(sys.version_info < (3, 12) or
+                     sys.implementation.name == 'pypy',
+                     'can tokenize an unterminated string')
     def test_e203_untokenizable_source(self):
         fix = autopep8.FixPEP8(filename='', options=None,
                                contents='y = "\nx[1 : 2]\n')
