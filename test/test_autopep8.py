@@ -4019,6 +4019,19 @@ def foo(sldfkjlsdfsdf, kksdfsdfsf, sdfsdfsdf, sdfsdfkdk, szdfsdfsdf,
         with autopep8_context(line, options=['--aggressive']) as result:
             self.assertEqual(fixed, result)
 
+    def test_e501_await_in_call(self):
+        line = """\
+async def send_report():
+    publish_monthly_report(await fetch_sales_summary(), report_recipients, include_charts=True)
+"""
+        fixed = """\
+async def send_report():
+    publish_monthly_report(await fetch_sales_summary(),
+                           report_recipients, include_charts=True)
+"""
+        with autopep8_context(line) as result:
+            self.assertEqual(fixed, result)
+
     def test_e501_aggressive_with_async_def(self):
         line = """\
 async def foo(sldfkjlsdfsdf, kksdfsdfsf,sdfsdfsdf, sdfsdfkdk, szdfsdfsdf, sdfsdfsdfsdlkfjsdlf, sdfsdfddf,sdfsdfsfd, sdfsdfdsf):
@@ -8289,6 +8302,20 @@ class Klass(object):
 
         with autopep8_context(line, options=['--experimental',
                                              '--indent-size=2']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_e501_experimental_await_in_call(self):
+        line = """\
+async def send_report():
+    publish_monthly_report(await fetch_sales_summary(), report_recipients, include_charts=True)
+"""
+        fixed = """\
+async def send_report():
+    publish_monthly_report(
+        await fetch_sales_summary(),
+        report_recipients, include_charts=True)
+"""
+        with autopep8_context(line, options=['--experimental']) as result:
             self.assertEqual(fixed, result)
 
     def test_e501_experimental_long_function_call_elements(self):
