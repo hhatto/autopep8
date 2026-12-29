@@ -2046,6 +2046,14 @@ c
         fixed = 'x[{1: 2}]\n'
         self.assertEqual(fixed, autopep8.fix_code(line))
 
+    @unittest.skipIf(sys.implementation.name == 'pypy',
+                     'PyPy can tokenize an unterminated string')
+    def test_e203_untokenizable_source(self):
+        fix = autopep8.FixPEP8(filename='', options=None,
+                               contents='y = "\nx[1 : 2]\n')
+        fix.fix_e203({'line': 2, 'column': 4})
+        self.assertEqual('x[1: 2]\n', fix.source[1])
+
     def test_e203_comma(self):
         line = '[1 , 2  , 3]\n'
         fixed = '[1, 2, 3]\n'
