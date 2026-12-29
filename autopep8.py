@@ -3775,8 +3775,15 @@ def fix_lines(source_lines, options, filename=''):
     # Keep a history to break out of cycles.
     previous_hashes = set()
 
+    # A full-file selection can safely use global fixes, even if they
+    # change the line count. Keep the caller's range for subsequent files.
+    if (options.line_range and options.line_range[0] == 1 and
+            options.line_range[1] >= len(source_lines)):
+        options = copy.copy(options)
+        options.line_range = None
+
     if options.line_range:
-        # Disable "apply_local_fixes()" for now due to issue #175.
+        # Global fixes can change lines outside a partial range (issue #175).
         fixed_source = tmp_source
     else:
         # Apply global fixes only once (for efficiency).

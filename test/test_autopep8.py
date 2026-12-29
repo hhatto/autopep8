@@ -5585,6 +5585,21 @@ foo = validators.RegexValidator(
         with autopep8_context(line, options=['--line-range', '2', '2']) as result:
             self.assertEqual(fixed, result)
 
+    def test_range_reindents_whole_file(self):
+        line = 'def hello():\n  return 1\n'
+        for end in ('2', '3'):
+            with self.subTest(end=end):
+                with autopep8_context(
+                        line, options=['--line-range', '1', end]) as result:
+                    self.assertEqual('def hello():\n    return 1\n', result)
+
+    def test_range_reuse_keeps_partial_selection(self):
+        options = autopep8.parse_args(['-', '--line-range', '1', '2'])
+        autopep8.fix_code('if x:\n  y = 1\n', options=options)
+        line = 'if x:\n  y=1\n  z=2\n'
+        self.assertEqual('if x:\n  y = 1\n  z=2\n',
+                         autopep8.fix_code(line, options=options))
+
     def test_range_indent_changes_small_range(self):
         line = '\nif True:\n  (1, \n    2,\n3)\nelif False:\n  a = 1\nelse:\n  a = 2\n\nc = 1\nif True:\n  c = 2\n  a = (1,\n2)\n'
         fixed2_5 = '\nif True:\n  (1,\n   2,\n   3)\nelif False:\n  a = 1\nelse:\n  a = 2\n\nc = 1\nif True:\n  c = 2\n  a = (1,\n2)\n'
