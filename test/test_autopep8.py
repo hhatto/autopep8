@@ -2565,6 +2565,38 @@ class Foo(object):
         with autopep8_context(line) as result:
             self.assertEqual(fixed, result)
 
+    def test_e302_before_function_comment(self):
+        first = 'def foo():\n    pass\n'
+        second = '# TODO: implement bar\ndef bar():\n    pass\n'
+        with autopep8_context(first + second) as result:
+            self.assertEqual(first + '\n\n' + second, result)
+
+    def test_e302_before_decorated_class_comments(self):
+        first = 'x = 1\n'
+        second = ('# A class\n# with a decorator\n'
+                  '@decorator\nclass A:\n    pass\n')
+        with autopep8_context(first + '\n' + second) as result:
+            self.assertEqual(first + '\n\n' + second, result)
+
+    def test_e302_after_indented_comment(self):
+        first = 'def foo():\n    pass\n    # inside foo\n'
+        second = 'def bar():\n    pass\n'
+        with autopep8_context(first + second) as result:
+            self.assertEqual(first + '\n\n' + second, result)
+
+    def test_e302_after_formatting_directive(self):
+        first = '# fmt: off\nx=1\n# fmt: on\n'
+        second = '# A function\ndef f():\n    pass\n'
+        with autopep8_context(first + second) as result:
+            self.assertEqual(first + '\n\n' + second, result)
+
+    def test_e302_comment_outside_line_range(self):
+        first = 'x = 1\n# Outside the selection\n'
+        second = 'def f():\n    pass\n'
+        options = ['--line-range', '3', '4']
+        with autopep8_context(first + second, options=options) as result:
+            self.assertEqual(first + '\n\n' + second, result)
+
     def test_e302_bug(self):
         """Avoid creating bad syntax."""
         line = r"""def repeatable_expr():      return [bracketed_choice, simple_match, rule_ref],\

@@ -899,13 +899,22 @@ class FixPEP8(object):
     def fix_e302(self, result):
         """Add missing 2 blank lines."""
         add_linenum = 2 - int(result['info'].split()[-1])
-        offset = 1
-        if self.source[result['line'] - 2].strip() == "\\":
-            offset = 2
-        cr = '\n' * add_linenum
-        self.source[result['line'] - offset] = (
-            cr + self.source[result['line'] - offset]
-        )
+        index = result['line'] - 1
+        if index and self.source[index - 1].strip() == "\\":
+            index -= 1
+        else:
+            # Keep adjacent top-level comments with the definition.
+            while index and self.source[index - 1].startswith('#'):
+                line = self.source[index - 1]
+                if (line.startswith(('#:', '#!', '# -*- coding')) or
+                        ENABLE_REGEX.match(line)):
+                    break
+                index -= 1
+            line_range = self.options.line_range
+            if line_range and index < line_range[0] - 1:
+                index = result['line'] - 1
+        self.source[index] = '\n' * add_linenum + self.source[index]
+        return [index + 1]
 
     def fix_e303(self, result):
         """Remove extra blank lines."""
