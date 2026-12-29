@@ -502,7 +502,7 @@ class FixPEP8(object):
         self.fix_e129 = self._fix_reindent
         self.fix_e133 = self.fix_e131
         self.fix_e202 = self.fix_e201
-        self.fix_e203 = self.fix_e201
+
         self.fix_e204 = self.fix_e201
         self.fix_e211 = self.fix_e201
         self.fix_e221 = self.fix_e271
@@ -753,6 +753,40 @@ class FixPEP8(object):
                                replacement='')
 
         self.source[line_index] = fixed
+
+    def fix_e203(self, result):
+        """Fix whitespace before ':'.
+
+        PEP 8 allows whitespace on both sides of a slice colon when
+        the slice parameters are expressions, so preserve it there.
+        """
+        line = self.source[result['line'] - 1]
+        colon = result['column'] - 1
+        while colon < len(line) and line[colon] in ' \t':
+            colon += 1
+        if (colon + 1 >= len(line) or line[colon] != ':' or
+                line[colon + 1] not in ' \t'):
+            return self.fix_e201(result)
+        brackets = []
+        try:
+            tokens = tokenize.generate_tokens(
+                io.StringIO(''.join(self.source)).readline)
+            for token in tokens:
+                if token.start[0] > result['line'] or (
+                        token.start[0] == result['line'] and
+                        token.start[1] >= colon):
+                    break
+                if token.type != tokenize.OP:
+                    continue
+                if token.string in '([{':
+                    brackets.append(token.string)
+                elif token.string in ')]}' and brackets:
+                    brackets.pop()
+        except (IndentationError, SyntaxError, tokenize.TokenError):
+            return self.fix_e201(result)
+        if brackets and brackets[-1] == '[':
+            return []
+        return self.fix_e201(result)
 
     def fix_e224(self, result):
         """Remove extraneous whitespace around operator."""
