@@ -711,10 +711,20 @@ class FixPEP8(object):
         indent = len(_get_indentation(target))
         modified_lines = []
 
-        while len(_get_indentation(self.source[line_index])) >= indent:
-            self.source[line_index] = (' ' * spaces_to_add +
-                                       self.source[line_index])
-            modified_lines.append(1 + line_index)  # Line indexed at 1.
+        # Lines that begin inside a string belong to its value, so they must
+        # not be indented.
+        string_lines = multiline_string_lines(
+            ''.join(self.original_source),
+            include_docstrings=True)
+
+        while (
+            1 + line_index in string_lines or
+            len(_get_indentation(self.source[line_index])) >= indent
+        ):
+            if 1 + line_index not in string_lines:
+                self.source[line_index] = (' ' * spaces_to_add +
+                                           self.source[line_index])
+                modified_lines.append(1 + line_index)  # Line indexed at 1.
             line_index -= 1
 
         return modified_lines
