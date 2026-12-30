@@ -1218,14 +1218,33 @@ class FixPEP8(object):
 
             # Handle simple cases only.
             new_right = None
+            bool_match = None
             if center.strip() == '==':
-                if re.match(r'\bTrue\b', right):
+                bool_match = re.match(r'\bTrue\b', right)
+                if bool_match:
                     new_right = re.sub(r'\bTrue\b *', '', right, count=1)
             elif center.strip() == '!=':
-                if re.match(r'\bFalse\b', right):
+                bool_match = re.match(r'\bFalse\b', right)
+                if bool_match:
                     new_right = re.sub(r'\bFalse\b *', '', right, count=1)
 
-            if new_right is None:
+            if new_right is None or bool_match is None:
+                return []
+
+            # Dropping "== True" / "!= False" is only safe when the boolean
+            # is the whole right-hand operand of a single comparison.  In a
+            # chained comparison ("a == b == True", "a == True == b") or
+            # when an operator applies to the boolean itself
+            # ("a == True + 1"), removing it drops part of the expression
+            # and changes the meaning.
+            if _has_preceding_comparison(left):
+                return []
+            if _has_following_comparison(
+                    right, self.source[line_index + 1:]):
+                return []
+            if _bool_operand_continues(
+                    right[bool_match.end():],
+                    self.source[line_index + 1:]):
                 return []
 
             if new_right[0].isalnum():
@@ -1799,6 +1818,90 @@ def _find_logical(source_lines):
                 parens -= 1
     return (logical_start, logical_end)
 
+
+def _has_preceding_comparison(left):
+    """Return True if a comparison precedes this one at the same depth.
+
+    This is the case for a chained comparison such as "a == b == True",
+    where the reported operator is not the first in the chain.  A
+    comparison inside brackets, or in an earlier clause separated by a
+    comma, colon, semicolon or a boolean/conditional keyword, does not
+    chain with the reported one.
+
+    """
+    lines = iter([left.lstrip() + '\n'])
+    tokens = []
+    try:
+        for tok in tokenize.generate_tokens(lambda: next(lines, '')):
+            tokens.append(tok)
+    except (SyntaxError, tokenize.TokenError):
+        # An unclosed bracket is expected when the comparison is inside
+        # one; the tokens collected so far are still usable.
+        pass
+
+    depth = 0
+    for tok in tokens:
+        if tok.type == tokenize.OP:
+            if tok.string in ('(', '[', '{'):
+                depth += 1
+            elif tok.string in (')', ']', '}'):
+                depth -= 1
+    offset_depth = depth
+
+    depth = 0
+    chained = False
+    for tok in tokens:
+        if tok.type == tokenize.OP and tok.string in ('(', '[', '{'):
+            depth += 1
+            continue
+        if tok.type == tokenize.OP and tok.string in (')', ']', '}'):
+            depth -= 1
+            continue
+        if depth != offset_depth:
+            continue
+        if tok.type == tokenize.OP:
+            if tok.string in ('==', '!=', '<', '>', '<=', '>='):
+                chained = True
+            elif tok.string in (',', ':', ';'):
+                chained = False
+        elif tok.type == tokenize.NAME:
+            if tok.string in ('in', 'is'):
+                chained = True
+            elif tok.string in ('and', 'or', 'if', 'else', 'for'):
+                chained = False
+    return chained
+
+
+def _bool_operand_continues(after, following_lines):
+    """Return True if an operator applies to the boolean operand itself.
+
+    "a == True + 1" compares a with 2, and "a == True.bit_length()"
+    compares it with 1, so dropping the boolean would leave the operator
+    applying to a instead.  The boolean is the whole operand only when
+    what follows ends the comparison: a closing bracket, a comma, colon
+    or semicolon, a comment, or a boolean/conditional keyword.
+
+    """
+    after = after.lstrip()
+    if after and not after.startswith(('#', '\\')):
+        if after[0] in ')]} ,:;':
+            return False
+        if re.match(r'!(r|s|a)(?=[}:])', after):
+            return False
+        if re.match(r'(and|or|if|else|for)\b', after):
+            return False
+        return True
+    # The comparison may continue on the next line, inside brackets or
+    # after a backslash.  A following line starting with an operator can
+    # only be such a continuation, so stay conservative and skip the fix.
+    for line in following_lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith('#'):
+            continue
+        if stripped[0] in '+-*/%@<>=!&|^~.([':
+            return True
+        return bool(re.match(r'(in|is)\b', stripped))
+    return False
 
 def _has_following_comparison(rest_of_line, following_lines):
     """Return True if the comparison continues with another operator.

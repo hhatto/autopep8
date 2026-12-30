@@ -4602,6 +4602,44 @@ def example2(): return ('' in {'f': 2}) in {'has_key() is deprecated': True}
                               options=['-aa', '--select=E712']) as result:
             self.assertEqual(fixed, result)
 
+    def test_e712_chained_comparison(self):
+        # Dropping the boolean would drop part of the chain and change
+        # the meaning, e.g. with a == b == False.
+        for line in ('x = a == True == b\n',
+                     'x = a == b == True\n',
+                     'x = a != False == b\n',
+                     'x = a == b != False\n',
+                     'x = a < b == True\n',
+                     'x = a == True < b\n',
+                     'x = a in b == True\n',
+                     'x = a == True in b\n',
+                     'x = (a == True\n     == b)\n'):
+            with autopep8_context(line,
+                                  options=['-aa', '--select=E712']) as result:
+                self.assertEqual(line, result)
+
+    def test_e712_operator_applies_to_boolean(self):
+        # The operator applies to True/False itself, so removing the
+        # boolean would leave it applying to the left-hand side.
+        for line in ('x = a == True + 1\n',
+                     'x = a != False + 1\n',
+                     'x = a == True.bit_length()\n',
+                     'x = (a == True\n     + 1)\n'):
+            with autopep8_context(line,
+                                  options=['-aa', '--select=E712']) as result:
+                self.assertEqual(line, result)
+
+    def test_e712_after_other_comparison(self):
+        # A comparison in an earlier clause, or inside brackets, does not
+        # chain with the reported one.
+        for line, fixed in (
+                ('x = a == b and c == True\n', 'x = a == b and c\n'),
+                ('x = (a == b) == True\n', 'x = (a == b)\n'),
+                ('x = f(a == b, c == True)\n', 'x = f(a == b, c)\n')):
+            with autopep8_context(line,
+                                  options=['-aa', '--select=E712']) as result:
+                self.assertEqual(fixed, result)
+
     def test_e712_only_if_aggressive_level_2(self):
         line = 'foo == True\n'
         with autopep8_context(line, options=['-a']) as result:
