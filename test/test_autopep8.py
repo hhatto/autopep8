@@ -682,6 +682,28 @@ print('python')
             fix_pep8.fix_e712({'line': 1,
                                'column': 3}))
 
+    def test_fix_e713_e714_avoid_failure(self):
+        for contents, column in [
+            ('a in b\n', 1),
+            ('not a in b\n', 700),
+            ('not in b\n', 1),
+            ('not """unterminated\n', 1),
+        ]:
+            with self.subTest(contents=contents, column=column):
+                fix_pep8 = autopep8.FixPEP8(
+                    filename='',
+                    options=autopep8.parse_args(['']),
+                    contents=contents)
+                fix_pep8.fix_e713({'line': 1, 'column': column})
+                self.assertEqual([contents], fix_pep8.source)
+
+        fix_pep8 = autopep8.FixPEP8(
+            filename='',
+            options=autopep8.parse_args(['']),
+            contents='not is b\n')
+        fix_pep8.fix_e714({'line': 1, 'column': 1})
+        self.assertEqual(['not is b\n'], fix_pep8.source)
+
     def test_get_diff_text(self):
         # We ignore the first two lines since it differs on Python 2.6.
         self.assertEqual(
@@ -4747,6 +4769,181 @@ if role not in ("domaincontroller_master",
         with autopep8_context(line,
                               options=['-aa', '--select=E713,E714']) as result:
             self.assertEqual(fixed, result)
+
+    def test_e713_with_is_not(self):
+        line = 'if not a in b and c is not None:\n    pass\n'
+        fixed = 'if a not in b and c is not None:\n    pass\n'
+        with autopep8_context(line,
+                              options=['-aa', '--select=E713']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_e714_with_not_in(self):
+        line = 'if not a is None and b not in c:\n    pass\n'
+        fixed = 'if a is not None and b not in c:\n    pass\n'
+        with autopep8_context(line,
+                              options=['-aa', '--select=E714']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_e713_with_extra_spaces_and_not_in(self):
+        line = 'if not a  in b and c not in d:\n    pass\n'
+        fixed = 'if a not in b and c not in d:\n    pass\n'
+        with autopep8_context(line, options=['-aa']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_e714_with_extra_spaces_and_is_not(self):
+        line = 'if not a  is b and c is not d:\n    pass\n'
+        fixed = 'if a is not b and c is not d:\n    pass\n'
+        with autopep8_context(line, options=['-aa']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_e713_with_string_containing_operators(self):
+        for line, fixed in [
+            ("if not 'a is not b' in info:\n    pass\n",
+             "if 'a is not b' not in info:\n    pass\n"),
+            ("if not 'a in b' in info:\n    pass\n",
+             "if 'a in b' not in info:\n    pass\n"),
+        ]:
+            with self.subTest(line=line):
+                with autopep8_context(
+                    line, options=['-aa', '--select=E713']
+                ) as result:
+                    self.assertEqual(fixed, result)
+
+    def test_e713_and_e714_preserve_comments(self):
+        for line, fixed in [
+            ('if not a in b:  # c is not d\n    pass\n',
+             'if a not in b:  # c is not d\n    pass\n'),
+            ('if not a is b:  # c not in d\n    pass\n',
+             'if a is not b:  # c not in d\n    pass\n'),
+        ]:
+            with self.subTest(line=line):
+                with autopep8_context(
+                    line, options=['-aa', '--select=E713,E714']
+                ) as result:
+                    self.assertEqual(fixed, result)
+
+    def test_e714_skip_not_is_not(self):
+        for line in [
+            'if not a is not b:\n    pass\n',
+            'if (not a is\n    not b):\n    pass\n',
+            'if not a is \\\n    not b:\n    pass\n',
+        ]:
+            with self.subTest(line=line):
+                with autopep8_context(
+                    line, options=['-aa', '--select=E714']
+                ) as result:
+                    self.assertEqual(line, result)
+
+        line = 'if not a is (not b):\n    pass\n'
+        fixed = 'if a is not (not b):\n    pass\n'
+        with autopep8_context(line,
+                              options=['-aa', '--select=E714']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_e713_and_e714_mixed_chain(self):
+        line = (
+            'if not a in b or not c is d '
+            'or e not in f or g is not None:\n'
+            '    pass\n'
+        )
+        fixed = (
+            'if a not in b or c is not d '
+            'or e not in f or g is not None:\n'
+            '    pass\n'
+        )
+        with autopep8_context(line,
+                              options=['-aa', '--select=E713,E714']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_e713_and_e714_with_fstring(self):
+        for line, fixed in [
+            ("if not f'a in b' in items:\n    pass\n",
+             "if f'a in b' not in items:\n    pass\n"),
+            ("if not f'a'f'b' in items:\n    pass\n",
+             "if f'a'f'b' not in items:\n    pass\n"),
+            ("if not f'a is b' is x:\n    pass\n",
+             "if f'a is b' is not x:\n    pass\n"),
+        ]:
+            with self.subTest(line=line):
+                with autopep8_context(
+                    line, options=['-aa', '--select=E713,E714']
+                ) as result:
+                    self.assertEqual(fixed, result)
+
+    def test_e713_and_e714_skip_multiline_and_complex_operands(self):
+        for line in [
+            'if not a \\\n    in b:\n    pass\n',
+            'if (not a\n    in b):\n    pass\n',
+            "if not '''hello\nworld''' in x:\n    pass\n",
+            "if not f'''a\nb''' in x:\n    pass\n",
+            'if not a==b in c:\n    pass\n',
+            'x = not a,b in c\n',
+            'x = not a;b in c\n',
+        ]:
+            with self.subTest(line=line):
+                with autopep8_context(
+                    line, options=['-aa', '--select=E713,E714']
+                ) as result:
+                    self.assertEqual(line, result)
+
+    def test_e713_and_e714_skip_chained_comparison(self):
+        for line in [
+            'if not a in b in c:\n    pass\n',
+            'if not a in b not in c:\n    pass\n',
+            'if not a in b is not None:\n    pass\n',
+            'if not a in b == c:\n    pass\n',
+            'if not a in b < c:\n    pass\n',
+            'if not a is b is c:\n    pass\n',
+            'if not a is b in c:\n    pass\n',
+            'if not a in b[0] in c:\n    pass\n',
+            'if not a in (b, c) in d:\n    pass\n',
+            'if not "a in b" is c in d:\n    pass\n',
+            'if not "a is b" in c in d:\n    pass\n',
+            'if not a in b \\\n        in c:\n    pass\n',
+            'if (not a in b\n        in c):\n    pass\n',
+            'if (not a in b  # comment\n        not in c):\n    pass\n',
+            'if (not a in b\n        + c in d):\n    pass\n',
+        ]:
+            with self.subTest(line=line):
+                with autopep8_context(
+                    line, options=['-aa', '--select=E713,E714']
+                ) as result:
+                    self.assertEqual(line, result)
+
+    def test_e713_and_e714_with_separate_comparison(self):
+        for line, fixed in [
+            ('if not a in b and c in d:\n    pass\n',
+             'if a not in b and c in d:\n    pass\n'),
+            ('if not a in (b == c):\n    pass\n',
+             'if a not in (b == c):\n    pass\n'),
+            ('if not a is b[c in d]:\n    pass\n',
+             'if a is not b[c in d]:\n    pass\n'),
+            ('x = not a in "b"\n',
+             'x = a not in "b"\n'),
+            ('x = [not a in b]\n',
+             'x = [a not in b]\n'),
+            ('x = [not a in b, c in d]\n',
+             'x = [a not in b, c in d]\n'),
+            ('x = {not a in b: c in d}\n',
+             'x = {a not in b: c in d}\n'),
+            ('x = [not a in b for a in c]\n',
+             'x = [a not in b for a in c]\n'),
+            ('x = not a in b if c in d else e == f\n',
+             'x = a not in b if c in d else e == f\n'),
+            ('x = (not a in b) == c\n',
+             'x = (a not in b) == c\n'),
+            ('x = (not a in b\n     or c in d)\n',
+             'x = (a not in b\n     or c in d)\n'),
+            ('x = not a in b\nc in d\n',
+             'x = a not in b\nc in d\n'),
+            ('x = not a in b\nnot c == d\n',
+             'x = a not in b\nnot c == d\n'),
+        ]:
+            with self.subTest(line=line):
+                with autopep8_context(
+                    line, options=['-aa', '--select=E713,E714']
+                ) as result:
+                    self.assertEqual(fixed, result)
 
     def test_e721(self):
         line = "type('') == type('')\n"

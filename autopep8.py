@@ -96,8 +96,6 @@ CRLF = '\r\n'
 PYTHON_SHEBANG_REGEX = re.compile(r'^#!.*\bpython[23]?\b\s*$')
 LAMBDA_REGEX = re.compile(r'([\w.]+)\s=\slambda\s*([)(=\w,\s.]*):(?!=)')
 OPTIONAL_SPACE_OPERATOR_REGEX = re.compile(r'\*\*|//|<<|>>|[-+*/@%&|^]')
-COMPARE_NEGATIVE_REGEX = re.compile(r'\b(not)\s+([^][)(}{]+?)\s+(in|is)\s')
-COMPARE_NEGATIVE_REGEX_THROUGH = re.compile(r'\b(not\s+in|is\s+not)\s')
 BARE_EXCEPT_REGEX = re.compile(r'except\s*:')
 STARTSWITH_DEF_REGEX = re.compile(r'^(async\s+def|def)\s.*\):')
 DOCSTRING_START_REGEX = re.compile(r'^u?r?(?P<kind>["\']{3})')
@@ -1235,68 +1233,84 @@ class FixPEP8(object):
 
             self.source[line_index] = left + new_right
 
-    def fix_e713(self, result):
-        """Fix (trivial case of) non-membership check."""
+    def _fix_negative_comparison(self, result, operator, replacement):
+        """Fix negative membership ('not in') or identity ('is not') checks."""
         (line_index, offset, target) = get_index_offset_contents(result,
                                                                  self.source)
+        after_target = target[offset:]
+        lines = iter(itertools.chain([after_target],
+                                     self.source[line_index + 1:]))
+        token_stream = tokenize.generate_tokens(lambda: next(lines, ''))
+        try:
+            first_token = next(token_stream, None)
+            if (
+                first_token is None or
+                first_token.type != tokenize.NAME or
+                first_token.string != 'not'
+            ):
+                return
 
-        # to convert once 'not in' -> 'in'
-        before_target = target[:offset]
-        target = target[offset:]
-        match_notin = COMPARE_NEGATIVE_REGEX_THROUGH.search(target)
-        notin_pos_start, notin_pos_end = 0, 0
-        if match_notin:
-            notin_pos_start = match_notin.start(1)
-            notin_pos_end = match_notin.end()
-            target = '{}{} {}'.format(
-                target[:notin_pos_start], 'in', target[notin_pos_end:])
+            operand_start = None
+            operand_end = None
+            fstring_depth = 0
+            for tok in token_stream:
+                if (
+                    tok.start[0] != 1 or
+                    tok.type in (tokenize.NEWLINE, tokenize.NL,
+                                 tokenize.COMMENT, tokenize.ENDMARKER)
+                ):
+                    return
+                if IS_SUPPORT_TOKEN_FSTRING and tok.type in (
+                    tokenize.FSTRING_START, tokenize.FSTRING_END
+                ):
+                    if operand_start is None:
+                        operand_start = tok.start[1]
+                    operand_end = tok.end[1]
+                    fstring_depth += (
+                        1 if tok.type == tokenize.FSTRING_START else -1
+                    )
+                    continue
+                if fstring_depth > 0:
+                    operand_end = tok.end[1]
+                    continue
+                if tok.type == tokenize.NAME and tok.string == operator:
+                    if operand_start is None:
+                        return
+                    if _has_following_comparison(
+                        after_target[tok.end[1]:],
+                        self.source[line_index + 1:]
+                    ):
+                        return
+                    operand = after_target[operand_start:operand_end]
+                    self.source[line_index] = '{}{} {}{}'.format(
+                        target[:offset],
+                        operand,
+                        replacement,
+                        after_target[tok.end[1]:])
+                    return
+                if (
+                    (tok.type == tokenize.OP and tok.string in (
+                        '(', ')', '[', ']', '{', '}', ',', ':', ';',
+                        '==', '!=', '<', '>', '<=', '>=', ':='
+                    )) or
+                    (tok.type == tokenize.NAME and
+                     keyword.iskeyword(tok.string) and
+                     tok.string not in ('True', 'False', 'None'))
+                ):
+                    return
+                if operand_start is None:
+                    operand_start = tok.start[1]
+                operand_end = tok.end[1]
+        except (tokenize.TokenError, IndentationError):
+            return
 
-        # fix 'not in'
-        match = COMPARE_NEGATIVE_REGEX.search(target)
-        if match:
-            if match.group(3) == 'in':
-                pos_start = match.start(1)
-                new_target = '{5}{0}{1} {2} {3} {4}'.format(
-                    target[:pos_start], match.group(2), match.group(1),
-                    match.group(3), target[match.end():], before_target)
-                if match_notin:
-                    # revert 'in' -> 'not in'
-                    pos_start = notin_pos_start + offset
-                    pos_end = notin_pos_end + offset - 4     # len('not ')
-                    new_target = '{}{} {}'.format(
-                        new_target[:pos_start], 'not in', new_target[pos_end:])
-                self.source[line_index] = new_target
+    def fix_e713(self, result):
+        """Fix (trivial case of) non-membership check."""
+        self._fix_negative_comparison(result, 'in', 'not in')
 
     def fix_e714(self, result):
         """Fix object identity should be 'is not' case."""
-        (line_index, offset, target) = get_index_offset_contents(result,
-                                                                 self.source)
-
-        # to convert once 'is not' -> 'is'
-        before_target = target[:offset]
-        target = target[offset:]
-        match_isnot = COMPARE_NEGATIVE_REGEX_THROUGH.search(target)
-        isnot_pos_start, isnot_pos_end = 0, 0
-        if match_isnot:
-            isnot_pos_start = match_isnot.start(1)
-            isnot_pos_end = match_isnot.end()
-            target = '{}{} {}'.format(
-                target[:isnot_pos_start], 'in', target[isnot_pos_end:])
-
-        match = COMPARE_NEGATIVE_REGEX.search(target)
-        if match:
-            if match.group(3).startswith('is'):
-                pos_start = match.start(1)
-                new_target = '{5}{0}{1} {2} {3} {4}'.format(
-                    target[:pos_start], match.group(2), match.group(3),
-                    match.group(1), target[match.end():], before_target)
-                if match_isnot:
-                    # revert 'is' -> 'is not'
-                    pos_start = isnot_pos_start + offset
-                    pos_end = isnot_pos_end + offset - 4     # len('not ')
-                    new_target = '{}{} {}'.format(
-                        new_target[:pos_start], 'is not', new_target[pos_end:])
-                self.source[line_index] = new_target
+        self._fix_negative_comparison(result, 'is', 'is not')
 
     def fix_e721(self, result):
         """fix comparison type"""
@@ -1784,6 +1798,65 @@ def _find_logical(source_lines):
             elif t[1] in '}])':
                 parens -= 1
     return (logical_start, logical_end)
+
+
+def _has_following_comparison(rest_of_line, following_lines):
+    """Return True if the comparison continues with another operator.
+
+    The arguments are the source that follows the first operator. This is
+    True for chained comparisons ("a in b in c") and for "is not", where
+    dropping the leading "not" would change the meaning.
+
+    """
+    # The added bracket makes line breaks insignificant to the tokenizer, as
+    # the comparison may be inside of brackets that are opened before it.
+    lines = iter(itertools.chain(['(' + rest_of_line], following_lines))
+    depth = -1
+    has_operand = False
+    after_newline = False
+    try:
+        token_stream = tokenize.generate_tokens(lambda: next(lines, ''))
+        for tok in token_stream:
+            if tok.type == tokenize.COMMENT:
+                continue
+            if tok.type == tokenize.NL:
+                after_newline = has_operand
+                continue
+            starts_line = after_newline
+            after_newline = False
+
+            if tok.type == tokenize.OP and tok.string in ('(', '[', '{'):
+                depth += 1
+                has_operand = has_operand or depth > 0
+                continue
+            if tok.type == tokenize.OP and tok.string in (')', ']', '}'):
+                depth -= 1
+                if depth < 0:
+                    return False
+                continue
+
+            has_operand = True
+            if depth > 0:
+                continue
+            if tok.type == tokenize.OP:
+                if tok.string in ('==', '!=', '<', '>', '<=', '>='):
+                    return True
+                if tok.string in (',', ':', ';', '='):
+                    return False
+            elif tok.type == tokenize.NAME:
+                if tok.string in ('in', 'is'):
+                    return True
+                if tok.string == 'not':
+                    # At the start of a line, this may be the next statement.
+                    return not starts_line or next(token_stream).string == 'in'
+                if starts_line or tok.string in ('and', 'or', 'if', 'else',
+                                                 'for', 'async', 'as'):
+                    return False
+    except (SyntaxError, tokenize.TokenError):
+        # The closing bracket of the enclosing expression does not match the
+        # added one, or the end of the source is reached.
+        pass
+    return False
 
 
 def _get_logical(source_lines, result, logical_start, logical_end):
