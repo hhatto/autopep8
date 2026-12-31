@@ -5335,6 +5335,55 @@ b = (1 +
         with autopep8_context(line, options=['--select=W503', '--ignore=E']) as result:
             self.assertEqual(fixed, result)
 
+    def test_w503_with_blank_lines_added_above(self):
+        line = """\
+def f():
+    return 1
+x = (aaa
+     or bbb)
+"""
+        fixed = """\
+def f():
+    return 1
+
+
+x = (aaa or
+     bbb)
+"""
+        with autopep8_context(line, options=['--ignore=W504']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_w503_with_comment_and_blank_lines_added_above(self):
+        line = """\
+def f():
+    return 1
+x = (aaa  # this is comment
+     or bbb)
+"""
+        fixed = """\
+def f():
+    return 1
+
+
+x = (aaa or  # this is comment
+     bbb)
+"""
+        with autopep8_context(line, options=['--ignore=W504']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_w503_with_statement_split_above(self):
+        line = """\
+yy = 1; x = (aaa
+             or bbb)
+"""
+        fixed = """\
+yy = 1
+x = (aaa or
+     bbb)
+"""
+        with autopep8_context(line, options=['--ignore=W504']) as result:
+            self.assertEqual(fixed, result)
+
     def test_ignore_only_w503_with_select_w(self):
         line = """\
 a = (

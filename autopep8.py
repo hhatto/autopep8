@@ -1487,8 +1487,13 @@ class FixPEP8(object):
             target[:i], target[i + len(one_string_token):].lstrip())
         nl = find_newline(self.source[fix_target_line:line_index])
         before_line = self.source[fix_target_line]
-        bl = before_line.index(nl)
+        # An earlier fix can leave several physical lines in one entry, so
+        # the operator belongs at the end of the last of them, and a comment
+        # offset is relative to the start of that line.
+        bl = before_line.rindex(nl)
+        line_start = before_line.rfind(nl, 0, bl) + len(nl)
         if comment_index:
+            comment_index += line_start
             self.source[fix_target_line] = '{} {} {}'.format(
                 before_line[:comment_index], one_string_token,
                 before_line[comment_index + 1:])
