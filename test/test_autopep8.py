@@ -7009,6 +7009,39 @@ class ConfigurationFileTests(unittest.TestCase):
                     [filename, '--ignore-local-config'], apply_config=True)
                 self.assertEqual(options.aggressive, 2)
 
+    def test_pyproject_global_config_non_string_is_ignored(self):
+        with temporary_project_directory() as dirname:
+            with open(os.path.join(dirname, 'pyproject.toml'), 'w') as fp:
+                fp.write('[tool.autopep8]\nglobal-config = 123\n')
+            global_filename = os.path.join(dirname, 'global-config')
+            with open(global_filename, 'w') as fp:
+                fp.write('[pycodestyle]\naggressive = 2\n')
+            filename = os.path.join(dirname, 'foo.py')
+            with patch.object(autopep8, 'DEFAULT_CONFIG', global_filename):
+                # A non-string value must not crash read_config(); the
+                # default global config is used instead.
+                options = autopep8.parse_args([filename], apply_config=True)
+                self.assertEqual(options.aggressive, 2)
+
+    def test_pyproject_global_config_underscore_and_dash_agree(self):
+        with temporary_project_directory() as dirname:
+            ini_a = os.path.join(dirname, 'a.ini')
+            with open(ini_a, 'w') as fp:
+                fp.write('[pycodestyle]\naggressive = 1\n')
+            ini_b = os.path.join(dirname, 'b.ini')
+            with open(ini_b, 'w') as fp:
+                fp.write('[pycodestyle]\naggressive = 2\n')
+            with open(os.path.join(dirname, 'pyproject.toml'), 'w') as fp:
+                fp.write('[tool.autopep8]\n'
+                         'global-config = "{}"\n'
+                         'global_config = "{}"\n'.format(ini_a, ini_b))
+            filename = os.path.join(dirname, 'foo.py')
+            # The INI actually read and the final global_config must agree;
+            # the last spelling in the file wins, as in read_pyproject_toml().
+            options = autopep8.parse_args([filename], apply_config=True)
+            self.assertEqual(options.global_config, ini_b)
+            self.assertEqual(options.aggressive, 2)
+
 
     def test_pyproject_toml_overrides_global_config(self):
         line = "x=1  \n"

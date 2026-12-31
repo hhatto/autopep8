@@ -4075,12 +4075,18 @@ def parse_args(arguments, apply_config=False):
             pyproject_config = _read_pyproject_toml(args) or {}
         except Exception:
             pyproject_config = {}
-        for key in ('global-config', 'global_config'):
-            if key in pyproject_config:
-                parser.set_defaults(global_config=pyproject_config[key])
-                # Explicit command-line options still take precedence.
-                args = parser.parse_args(arguments)
-                break
+        # Map TOML option names to parser destinations the same way
+        # read_pyproject_toml() does (strip leading dashes and convert "-"
+        # to "_"), so both the conventional "global-config" and the
+        # "global_config" spelling are accepted. Ignore non-string values
+        # instead of letting them crash read_config().
+        normalized_config = {k.lstrip('-').replace('-', '_'): v
+                             for k, v in pyproject_config.items()}
+        global_config = normalized_config.get('global_config')
+        if isinstance(global_config, str):
+            parser.set_defaults(global_config=global_config)
+            # Explicit command-line options still take precedence.
+            args = parser.parse_args(arguments)
         parser = read_config(args, parser)
         # prioritize settings when exist pyproject.toml's tool.autopep8 section
         try:
