@@ -1727,6 +1727,76 @@ def bar(
         with autopep8_context(line, options=['--select=E12']) as result:
             self.assertEqual(fixed, result)
 
+    def test_e125_should_not_change_multiline_string(self):
+        line = """\
+def foo(
+    a,
+    sql='''
+    select 1
+      from b
+    ''',
+    c=1):
+    print(foo)
+"""
+        fixed = """\
+def foo(
+        a,
+        sql='''
+    select 1
+      from b
+    ''',
+        c=1):
+    print(foo)
+"""
+        with autopep8_context(line) as result:
+            self.assertEqual(fixed, result)
+
+    def test_e125_with_less_indented_multiline_string(self):
+        line = """\
+def foo(
+    a,
+    sql='''
+select 1
+''',
+    c=1):
+    print(foo)
+"""
+        fixed = """\
+def foo(
+        a,
+        sql='''
+select 1
+''',
+        c=1):
+    print(foo)
+"""
+        with autopep8_context(line, options=['--select=E125']) as result:
+            self.assertEqual(fixed, result)
+
+    def test_e125_should_not_change_multiline_f_string(self):
+        line = """\
+def foo(
+    a,
+    sql=f'''
+    select {B}
+      from b
+    ''',
+    c=1):
+    print(foo)
+"""
+        fixed = """\
+def foo(
+        a,
+        sql=f'''
+    select {B}
+      from b
+    ''',
+        c=1):
+    print(foo)
+"""
+        with autopep8_context(line) as result:
+            self.assertEqual(fixed, result)
+
     def test_e126(self):
         line = """\
 if True:
