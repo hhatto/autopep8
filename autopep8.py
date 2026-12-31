@@ -477,13 +477,11 @@ class FixPEP8(object):
         self.indent_word = _get_indentword(''.join(self.source))
         self.original_source = copy.copy(self.source)
 
-        # collect imports line
+        # Index possible duplicates by the first line of the import.
         self.imports = {}
         for i, line in enumerate(self.source):
-            if (line.find("import ") == 0 or line.find("from ") == 0) and \
-                    line not in self.imports:
-                # collect only import statements that first appeared
-                self.imports[line] = i
+            if line.startswith(('import ', 'from ')):
+                self.imports.setdefault(line, []).append(i)
 
         self.long_line_ignore_cache = (
             set() if long_line_ignore_cache is None
@@ -990,7 +988,18 @@ class FixPEP8(object):
             except (SyntaxError, tokenize.TokenError):
                 continue
             break
-        if not (target in self.imports and self.imports[target] != line_index):
+        # A final import needs a line break when moved before other code.
+        if not line.endswith('\n'):
+            line += '\n'
+            if i == 1:
+                target = line
+
+        # Earlier imports may already have moved during this pass.
+        duplicate = any(
+            ''.join(self.original_source[start:start + i]) == line
+            for start in self.imports.get(target, ()) if start < line_index
+        )
+        if not duplicate:
             mod_offset = get_module_imports_on_top_of_file(self.source,
                                                            line_index)
             disabled_ranges = get_disabled_ranges(

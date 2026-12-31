@@ -2705,6 +2705,32 @@ class SystemTestsE4(unittest.TestCase):
         with autopep8_context(line) as result:
             self.assertEqual(fixed, result)
 
+    def test_e402_multiline_imports_with_same_first_line(self):
+        for first, second in (
+            ('from csv import (\n    reader,\n)\n',
+             'from csv import (\n    writer,\n)\n'),
+            ('from csv import \\\n    reader\n',
+             'from csv import \\\n    writer\n'),
+        ):
+            with self.subTest(first=first):
+                line = first + 'a = 1\n' + second + second
+                with autopep8_context(line) as result:
+                    self.assertEqual(second + first + 'a = 1\n', result)
+
+    def test_e402_import_without_final_newline(self):
+        first = 'from csv import (\n    reader,\n)\n'
+        second = 'from csv import (\n    writer,\n)\n'
+        for prefix, last, expected in (
+            (first, first, first),
+            (first, second, second + first),
+            ('import os\n', 'import os\n', 'import os\n'),
+            ('import os\n', 'import sys\n', 'import sys\nimport os\n'),
+        ):
+            with self.subTest(last=last):
+                line = prefix + 'a = 1\n' + last.rstrip('\n')
+                with autopep8_context(line, options=['--select=E402']) as result:
+                    self.assertEqual(expected + 'a = 1\n', result)
+
     def test_e402_preserves_disabled_import_boundaries(self):
         for directive in ('autopep8', 'fmt'):
             for prefix in ('', 'import os\n'):
