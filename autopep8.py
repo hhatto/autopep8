@@ -3772,6 +3772,14 @@ def fix_lines(source_lines, options, filename=''):
     original_newline = find_newline(source_lines)
     tmp_source = ''.join(normalize_line_endings(source_lines, '\n'))
 
+    if filename.endswith('.pyi'):
+        # Stub files do not follow the blank line rules of PEP 8, so keep
+        # their blank lines unless the user selects these codes.
+        options = copy.copy(options)
+        options.ignore = list(options.ignore or []) + [
+            code for code in ('E301', 'E302', 'E305')
+            if not any(code.startswith(s) for s in options.select or [])]
+
     # Keep a history to break out of cycles.
     previous_hashes = set()
 
