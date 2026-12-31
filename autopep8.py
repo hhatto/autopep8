@@ -168,9 +168,11 @@ def open_with_encoding(filename, mode='r', encoding=None, limit_byte_check=-1):
 
 def _detect_encoding_from_file(filename: str):
     try:
-        with open(filename) as input_file:
+        # The BOM and the magic comment are both found at the byte level, so
+        # don't depend on the locale's encoding. latin-1 decodes any byte.
+        with open(filename, encoding='latin-1') as input_file:
             for idx, line in enumerate(input_file):
-                if idx == 0 and line[0] == '\ufeff':
+                if idx == 0 and line.startswith('\xef\xbb\xbf'):
                     return "utf-8-sig"
                 if idx >= 2:
                     break
