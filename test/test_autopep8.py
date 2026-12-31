@@ -2963,6 +2963,23 @@ print(111, 111, 111, 111, 222, 222, 222, 222,
         with autopep8_context(line) as result:
             self.assertEqual(fixed, result)
 
+    def test_e501_wraps_line_more_than_twice_max_length(self):
+        line = """\
+(1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0)
+"""
+        fixed = """\
+(1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3, 4, 5, 6,
+ 7, 8, 9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2,
+ 3, 4, 5, 6, 7, 8, 9, 0)
+"""
+        with autopep8_context(line) as result:
+            self.assertEqual(fixed, result)
+            self.assertTrue(all(len(row) <= 79 for row in result.splitlines()))
+
+        with autopep8_context(line, options=['--aggressive']) as result:
+            self.assertEqual(fixed, result)
+            self.assertTrue(all(len(row) <= 79 for row in result.splitlines()))
+
     def test_e501_with_dictionary(self):
         line = """\
 myDict = { 'kg': 1, 'tonnes': tonne, 't/y': tonne / year, 'Mt/y': 1e6 * tonne / year}
@@ -4245,8 +4262,9 @@ GYakymOSMc = GYakymOSMW(GYakymOSMJ, GYakymOSMA, GYakymOSMr,
 GYakymOSMc=GYakymOSMW(GYakymOSMJ,GYakymOSMA,GYakymOSMr,GYakymOSMw['abc']['def'],GYakymOSMU,GYakymOSMq,GYakymOSMH,GYakymOSMl,svygreNveyvarf=GYakymOSME)
 """
         fixed = """\
-GYakymOSMc = GYakymOSMW(GYakymOSMJ, GYakymOSMA, GYakymOSMr,
-                        GYakymOSMw['abc']['def'], GYakymOSMU, GYakymOSMq, GYakymOSMH, GYakymOSMl, svygreNveyvarf=GYakymOSME)
+GYakymOSMc = GYakymOSMW(
+    GYakymOSMJ, GYakymOSMA, GYakymOSMr, GYakymOSMw['abc']['def'],
+    GYakymOSMU, GYakymOSMq, GYakymOSMH, GYakymOSMl, svygreNveyvarf=GYakymOSME)
 """
         with autopep8_context(line) as result:
             self.assertEqual(fixed, result)
@@ -7389,8 +7407,10 @@ if True:
 x = [3244234243234, 234234234324, 234234324, 23424234, 234234234, 234234, 234243, 234243, 234234234324, 234234324, 23424234, 234234234, 234234, 234243, 234243]
 """
         fixed = """\
-x = [3244234243234, 234234234324, 234234324, 23424234, 234234234, 234234, 234243,
-     234243, 234234234324, 234234324, 23424234, 234234234, 234234, 234243, 234243]
+x = [
+    3244234243234, 234234234324, 234234324, 23424234, 234234234, 234234,
+    234243, 234243, 234234234324, 234234324, 23424234, 234234234, 234234,
+    234243, 234243]
 """
         with autopep8_context(line, options=['--experimental']) as result:
             self.assertEqual(fixed, result)
@@ -7778,6 +7798,22 @@ models = {
         'Meta': {'ordering': "('content_type__app_label', 'content_type__model', 'codename')", 'unique_together': "(('content_type', 'codename'),)", 'object_name': 'Permission'},
         'name': ('django.db.models.fields.CharField', [], {'max_length': '50'})
     },
+}
+"""
+        with autopep8_context(line, options=['--experimental']) as result:
+            self.assertEqual(line, result)
+
+    def test_e501_experimental_does_not_reflow_multiline_dict(self):
+        line = """\
+config = {
+    'name': 'example',
+    'description': 'a string that is somewhat long and goes beyond the limit!!',
+    'enabled': True,
+    'options': {
+        'first': [1, 2, 3],
+        'second': other_function_name(argument_one, argument_two, argument3),
+    },
+    'more': 'values',
 }
 """
         with autopep8_context(line, options=['--experimental']) as result:
