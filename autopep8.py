@@ -3461,14 +3461,46 @@ def find_with_line_numbers(pattern, contents):
     return [get_line_num(match, contents) + 1 for match in matches]
 
 
+def find_directives_in_comments(source):
+    """Return the lines of the on/off directives written in comments.
+
+    Returns a (enable_line_nums, disable_line_nums) pair, or None when
+    "source" cannot be tokenized.
+
+    """
+    enable_line_nums = []
+    disable_line_nums = []
+    try:
+        tokens = generate_tokens(source)
+    except (SyntaxError, tokenize.TokenError):
+        return None
+
+    for t in tokens:
+        if t[0] != tokenize.COMMENT:
+            continue
+        comment = t[1]
+        line_num = t[2][0]
+        if ENABLE_REGEX.search(comment):
+            enable_line_nums.append(line_num)
+        if DISABLE_REGEX.search(comment):
+            disable_line_nums.append(line_num)
+
+    return enable_line_nums, disable_line_nums
+
+
 def get_disabled_ranges(source):
     """Returns a list of tuples representing the disabled ranges.
 
     If disabled and no re-enable will disable for rest of file.
 
     """
-    enable_line_nums = find_with_line_numbers(ENABLE_REGEX, source)
-    disable_line_nums = find_with_line_numbers(DISABLE_REGEX, source)
+    directives = find_directives_in_comments(source)
+    if directives is None:
+        # Fall back to the raw text when the source does not tokenize.
+        enable_line_nums = find_with_line_numbers(ENABLE_REGEX, source)
+        disable_line_nums = find_with_line_numbers(DISABLE_REGEX, source)
+    else:
+        enable_line_nums, disable_line_nums = directives
     total_lines = len(re.findall("\n", source)) + 1
 
     enable_commands = {}
