@@ -3055,22 +3055,21 @@ def _shorten_line_at_tokens(tokens, source, indentation, indent_word,
             ):
                 offsets.append(start_offset)
 
-    current_indent = None
-    fixed = None
-    for line in split_at_offsets(source, offsets):
-        if fixed:
-            fixed += '\n' + current_indent + line
+    lines = split_at_offsets(source, offsets)
+    fixed = lines[0]
+    openers = ('(', '[', '{')
+    hanging = fixed.endswith(openers)
+    # A hanging indent is relative to the statement, not column zero.
+    current_indent = indentation + indent_word if hanging else indent_word
+    for line in lines[1:]:
+        # The last slice may still contain the space after a comma.
+        fixed += '\n' + current_indent + (line.lstrip() if hanging else line)
 
-            for symbol in '([{':
-                if line.endswith(symbol):
-                    current_indent += indent_word
-        else:
-            # First line.
-            fixed = line
-            assert not current_indent
-            current_indent = indent_word
-
-    assert fixed is not None
+        # Closing one call and opening another need not increase the depth.
+        if line.endswith(openers) and (
+            not hanging or count_unbalanced_brackets(line)
+        ):
+            current_indent += indent_word
 
     if check_syntax(normalize_multiline(fixed)
                     if aggressive > 1 else fixed):
