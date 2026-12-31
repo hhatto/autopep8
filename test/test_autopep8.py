@@ -99,6 +99,26 @@ class UnitTests(unittest.TestCase):
             autopep8.detect_encoding(
                 os.path.join(ROOT_DIR, 'test', 'iso_8859_1.py')))
 
+    def test_detect_encoding_with_bom_and_non_utf8_locale(self):
+        """A UTF-8 BOM is found whatever the locale's default encoding is."""
+        def open_with_cp1252_default(*args, **kwargs):
+            kwargs.setdefault('encoding', 'cp1252')
+            return io.open(*args, **kwargs)
+
+        with temporary_file_context('') as filename:
+            with open(filename, 'wb') as output_file:
+                output_file.write(b'\xef\xbb\xbfx=1\n')
+
+            with mock.patch('autopep8.open', open_with_cp1252_default,
+                            create=True):
+                self.assertEqual(
+                    'utf-8-sig', autopep8.detect_encoding(filename))
+                autopep8.fix_file(
+                    filename, autopep8.parse_args(['--in-place', filename]))
+
+            with open(filename, 'rb') as input_file:
+                self.assertEqual(b'\xef\xbb\xbfx = 1\n', input_file.read())
+
     def test_readlines_from_file_with_bad_encoding(self):
         """Bad encoding should not cause an exception."""
         self.assertEqual(
