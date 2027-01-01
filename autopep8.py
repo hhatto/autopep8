@@ -758,7 +758,7 @@ class FixPEP8(object):
         """Remove extraneous whitespace around operator."""
         target = self.source[result['line'] - 1]
         offset = result['column'] - 1
-        fixed = target[:offset] + target[offset:].replace('\t', ' ')
+        fixed = target[:offset] + ' ' + target[offset:].lstrip(' \t')
         self.source[result['line'] - 1] = fixed
 
     def fix_e225(self, result):
