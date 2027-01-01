@@ -1604,7 +1604,7 @@ def get_module_imports_on_top_of_file(source, import_line_index):
         found = False
         found_offset = 0
         for _, next_line in source:
-            for line_part in next_line.strip().splitlines(True):
+            for line_part in next_line.splitlines(True):
                 line = line + line_part
                 try:
                     is_future = is_future_import(line)
