@@ -2157,6 +2157,29 @@ class Foo():
         with autopep8_context(line) as result:
             self.assertEqual(fixed, result)
 
+    def test_e224_preserves_tabs_in_strings(self):
+        cases = [
+            ("result = 'a' +\t'b\tc'\n", "result = 'a' + 'b\tc'\n"),
+            ('result = "a" +\t"b\tc"\n', 'result = "a" + "b\tc"\n'),
+            ("result = b'a' +\tb'b\tc'\n", "result = b'a' + b'b\tc'\n"),
+            ("result = r'a' +\tr'b\tc'\n", "result = r'a' + r'b\tc'\n"),
+            ("result = 'a' +\t'b\tc' +\t'd\te'\n",
+             "result = 'a' + 'b\tc' + 'd\te'\n"),
+        ]
+        for line, fixed in cases:
+            with self.subTest(line=line):
+                with autopep8_context(
+                        line, options=['--select=E224']) as result:
+                    self.assertEqual(fixed, result)
+                    self.assertEqual(
+                        ast.dump(ast.parse(line)), ast.dump(ast.parse(result)))
+
+    def test_e224_preserves_tabs_in_comment(self):
+        line = 'result = 1 +\t2  # retain\tcomment\n'
+        fixed = 'result = 1 + 2  # retain\tcomment\n'
+        with autopep8_context(line, options=['--select=E224']) as result:
+            self.assertEqual(fixed, result)
+
     def test_e224_with_tab_indentation(self):
         line = """\
 class Foo():
@@ -2277,6 +2300,21 @@ bar[zap[0][0]:zig[0][0], :]
         fixed = 'l = (1, 2)\n'
         with autopep8_context(line, options=['--select=E']) as result:
             self.assertEqual(fixed, result)
+
+    def test_e242_preserves_tabs_in_strings_and_comments(self):
+        cases = [
+            ("result = (1,\t'b\tc')\n", "result = (1, 'b\tc')\n"),
+            ("result = {'label':\t'b\tc'}\n", "result = {'label': 'b\tc'}\n"),
+            ('result = (1,\t2)  # retain\tcomment\n',
+             'result = (1, 2)  # retain\tcomment\n'),
+        ]
+        for line, fixed in cases:
+            with self.subTest(line=line):
+                with autopep8_context(
+                        line, options=['--select=E242']) as result:
+                    self.assertEqual(fixed, result)
+                    self.assertEqual(
+                        ast.dump(ast.parse(line)), ast.dump(ast.parse(result)))
 
     def test_e251(self):
         line = 'def a(arg = 1):\n    print(arg)\n'
