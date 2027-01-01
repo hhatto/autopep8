@@ -881,6 +881,22 @@ lambda xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
                     re.sub(r'\s', '', text),
                     re.sub(r'\s', '', candidate))
 
+    def test_shorten_line_comprehension_in(self):
+        line = '[x for x in items if x in allowed]\n'
+        tokens = list(autopep8.generate_tokens(line))
+        candidates = list(autopep8.shorten_line(
+            tokens, line, '', '    ', max_line_length=25))
+        self.assertIn('[x for x\n    in items if x in allowed]\n', candidates)
+        self.assertNotIn(
+            '[x for x in items if x\n    in allowed]\n', candidates)
+
+    def test_shorten_line_comprehension_in_nested_fstring(self):
+        line = 'f"{f\'x\'}{[x for x in items]=}"\n'
+        tokens = list(autopep8.generate_tokens(line))
+        candidates = list(autopep8.shorten_line(
+            tokens, line, '', '    ', max_line_length=25))
+        self.assertEqual([], candidates)
+
     def test_get_fixed_long_line_empty(self):
         line = ''
         self.assertEqual(line, autopep8.get_fixed_long_line(line, line, line))
@@ -2960,6 +2976,14 @@ print(111, 111, 111, 111, 222, 222, 222, 222, 222, 222, 222, 222, 222, 333, 333,
 print(111, 111, 111, 111, 222, 222, 222, 222,
       222, 222, 222, 222, 222, 333, 333, 333, 333)
 """
+        with autopep8_context(line) as result:
+            self.assertEqual(fixed, result)
+
+    def test_e501_list_comprehension(self):
+        line = ('[very_long_item_name for very_long_item_name '
+                'in function(something) if condition]\n')
+        fixed = ('[very_long_item_name for very_long_item_name\n'
+                 '    in function(something) if condition]\n')
         with autopep8_context(line) as result:
             self.assertEqual(fixed, result)
 

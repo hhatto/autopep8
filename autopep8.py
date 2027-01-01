@@ -152,6 +152,16 @@ IS_SUPPORT_TOKEN_FSTRING = False
 if sys.version_info >= (3, 12):  # pgrama: no cover
     IS_SUPPORT_TOKEN_FSTRING = True
 
+# Python 3.11 and older have no tokens for the parts of f-strings.
+INTERPOLATED_STRING_START = {
+    getattr(tokenize, name, None)
+    for name in ('FSTRING_START', 'TSTRING_START')
+}
+INTERPOLATED_STRING_END = {
+    getattr(tokenize, name, None)
+    for name in ('FSTRING_END', 'TSTRING_END')
+}
+
 
 def _custom_formatwarning(message, category, _, __, line=None):
     return f"{category.__name__}: {message}\n"
@@ -2068,19 +2078,37 @@ def _shorten_line(tokens, source, indentation, indent_word,
     Multiple candidates will be yielded.
 
     """
-    in_string = False
+    pending_for = []
+    string_depth = 0
     for (token_type,
          token_string,
          start_offset,
          end_offset) in token_offsets(tokens):
 
-        if IS_SUPPORT_TOKEN_FSTRING:
-            if token_type == tokenize.FSTRING_START:
-                in_string = True
-            elif token_type == tokenize.FSTRING_END:
-                in_string = False
-        if in_string:
+        if token_type in INTERPOLATED_STRING_START:
+            string_depth += 1
+        elif token_type in INTERPOLATED_STRING_END:
+            string_depth -= 1
+        if string_depth:
             continue
+
+        # Match a comprehension's "for" and "in" at the same nesting
+        # level. Leave membership tests in filters alone.
+        if token_type == token.OP:
+            if token_string in '([{':
+                pending_for.append(False)
+            elif token_string in ')]}' and pending_for:
+                pending_for.pop()
+        elif token_type == token.NAME and pending_for:
+            if token_string == 'for':
+                pending_for[-1] = True
+            elif token_string == 'in' and pending_for[-1]:
+                pending_for[-1] = False
+                fixed = (source[:start_offset].rstrip() + '\n' +
+                         indentation + indent_word + source[start_offset:])
+                if check_syntax(normalize_multiline(fixed)
+                                if aggressive else fixed):
+                    yield indentation + fixed
 
         if (
             token_type == tokenize.COMMENT and
@@ -3154,12 +3182,6 @@ def joins_fstring_braces(source, line_index, offset):
     if left[-1:] + right[:1] not in ('{{', '}}'):
         return False
 
-    # Python 3.11 and older have no tokens for the parts of f-strings.
-    start_types = {getattr(tokenize, name, None)
-                   for name in ('FSTRING_START', 'TSTRING_START')}
-    end_types = {getattr(tokenize, name, None)
-                 for name in ('FSTRING_END', 'TSTRING_END')}
-
     # A fix can split a line or add blank lines in front of it within one
     # element of source, so find the brace's row and column in the text.
     text = ''.join(source)
@@ -3171,9 +3193,9 @@ def joins_fstring_braces(source, line_index, offset):
         for token_type, _, start, _, _ in generate_tokens(text):
             if start >= brace:
                 break
-            if token_type in start_types:
+            if token_type in INTERPOLATED_STRING_START:
                 depth += 1
-            elif token_type in end_types:
+            elif token_type in INTERPOLATED_STRING_END:
                 depth -= 1
     except (SyntaxError, tokenize.TokenError):
         return False
