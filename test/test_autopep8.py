@@ -2225,6 +2225,14 @@ class Foo(object):
         with autopep8_context(line, options=['--select=E231']) as result:
             self.assertEqual(fixed, result)
 
+    def test_e231_should_fix_whole_line_in_one_pass(self):
+        fixed = str({i: [i, i] for i in range(50)}) + '\n'
+        line = fixed.replace(': ', ':').replace(', ', ',')
+        with autopep8_context(
+            line, options=['--select=E231', '--pep8-passes=0']
+        ) as result:
+            self.assertEqual(fixed, result)
+
     def test_e231_with_colon_after_comma(self):
         """ws_comma fixer ignores this case."""
         line = 'a[b1,:]\n'

@@ -542,8 +542,17 @@ class FixPEP8(object):
         except (SyntaxError, tokenize.TokenError):  # pragma: no cover
             logical_support = False
 
+        results = sorted(results, key=_priority_key)
+
+        # Collect all missing whitespace of a line, so that it is fixed in one
+        # pass. Each pass checks the whole source again.
+        self.e231_offsets = collections.defaultdict(set)
+        for result in results:
+            if result['id'] == 'E231':
+                self.e231_offsets[result['line']].add(result['column'])
+
         completed_lines = set()
-        for result in sorted(results, key=_priority_key):
+        for result in results:
             if result['line'] in completed_lines:
                 continue
 
@@ -801,9 +810,10 @@ class FixPEP8(object):
     def fix_e231(self, result):
         """Add missing whitespace."""
         line_index = result['line'] - 1
-        target = self.source[line_index]
-        offset = result['column']
-        fixed = target[:offset].rstrip() + ' ' + target[offset:].lstrip()
+        fixed = self.source[line_index]
+        # Go from right to left to keep the remaining offsets valid.
+        for offset in sorted(self.e231_offsets[result['line']], reverse=True):
+            fixed = fixed[:offset].rstrip() + ' ' + fixed[offset:].lstrip()
         self.source[line_index] = fixed
 
     def fix_e251(self, result):
