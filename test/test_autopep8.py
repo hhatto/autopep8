@@ -2790,6 +2790,24 @@ a = 1
         with autopep8_context(line) as result:
             self.assertEqual(fixed, result)
 
+    def test_e402_with_multiline_future_imports(self):
+        for prefix in (
+            "from __future__ import (\n    annotations,  # preserve\n    generator_stop,\n)\n",
+            "from __future__ import (\n    annotations,\n    # preserve\n    generator_stop,\n)\n",
+            "from __future__ import \\\n    annotations\n",
+            "from __future__ import generator_stop\nfrom __future__ import (\n    annotations,  # preserve\n)\n",
+            "\"\"\"module\"\"\"\nfrom __future__ import (\n    annotations,  # preserve\n)\n",
+        ):
+            with self.subTest(prefix=prefix):
+                line = prefix + 'a = 1\nimport os\n'
+                fixed = prefix + 'import os\na = 1\n'
+                compile(line, '<original>', 'exec')
+                with autopep8_context(
+                    line, options=['--select=E402']
+                ) as result:
+                    self.assertEqual(fixed, result)
+                    compile(result, '<formatted>', 'exec')
+
     def test_e401_with_multiline_from_import(self):
         line = """\
 from os import (
