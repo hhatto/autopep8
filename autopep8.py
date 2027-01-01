@@ -1814,16 +1814,24 @@ def _has_following_comparison(rest_of_line, following_lines):
     depth = -1
     has_operand = False
     after_newline = False
+    needs_operand = False
     try:
         token_stream = tokenize.generate_tokens(lambda: next(lines, ''))
         for tok in token_stream:
             if tok.type == tokenize.COMMENT:
                 continue
             if tok.type == tokenize.NL:
-                after_newline = has_operand
+                after_newline = has_operand and not needs_operand
                 continue
             starts_line = after_newline
             after_newline = False
+            # A trailing operator needs an operand on the next line.
+            needs_operand = (
+                tok.type == tokenize.OP and tok.string in (
+                    '+', '-', '*', '/', '//', '%', '@', '**',
+                    '<<', '>>', '&', '|', '^', '~', '.'
+                )
+            )
 
             if tok.type == tokenize.OP and tok.string in ('(', '[', '{'):
                 depth += 1
