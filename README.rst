@@ -188,11 +188,14 @@ Options::
 Features
 ========
 
-autopep8 fixes the following issues_ reported by pycodestyle_::
+autopep8 fixes the following issues_ reported by pycodestyle_. The descriptions
+below explain the fixes rather than repeating pycodestyle's diagnostic messages.
+Shorter codes (for example, ``E11``) match a group of error codes::
 
-    E101 - Reindent all lines.
-    E11  - Fix indentation.
-    E121 - Fix indentation to be a multiple of four.
+    E101 - Reindent lines with mixed tabs and spaces (may reindent all lines).
+    E111 - Fix indentation to be a multiple of the indent size.
+    E11  - Fix other indentation errors.
+    E121 - Fix under-indented hanging continuation lines.
     E122 - Add absent indentation for hanging indentation.
     E123 - Align closing bracket to match opening bracket.
     E124 - Align closing bracket to match visual indentation.
